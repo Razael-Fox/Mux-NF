@@ -6,31 +6,53 @@
 </div>
 
 ## Overview
-Mux-NF v2.0.0 is a memory-safe, single-binary Nerd Font manager built with **Go** and the **Charmbracelet** TUI ecosystem (`bubbletea`, `bubbles`, and `lipgloss`). Wrapped in a Tokyo Night aesthetic, it delivers instant startup (`<10ms`), low memory footprint (`~10MB`), and smooth interactive terminal workflows without any runtime dependencies.
+
+Mux-NF v2.0.0 is a memory-safe, single-binary Nerd Font manager built with **Go** and the **Charmbracelet** TUI ecosystem (`bubbletea`, `bubbles`, and `lipgloss`). Wrapped in a Tokyo Night aesthetic, it starts in tens of milliseconds even on Termux, keeps a small memory footprint, and needs no Node.js runtime or `node_modules`.
 
 ## Features
-- **Single Static/Native Binary:** Zero runtime dependencies — no Node.js or `node_modules` required.
-- **Memory-Safe Streaming:** Streams zip downloads directly to disk (with atomic `.part` files) and extracts `.ttf`/`.otf` entries via Go's `archive/zip` without loading entire archives into memory.
-- **Interactive TUI (Alternate Screen):**
-  - Global header showing version, platform (`Termux` / `macOS` / `Linux`), and live online/offline status.
-  - Real-time searchable multi-select font list with cached indicators (`✓`) and virtual scrolling.
-  - Live download & installation progress bar + queue status.
+
+- **Single Native Binary:** Compiles to one self-contained executable — no runtime dependencies.
+- **Memory-Safe Streaming:** Downloads archives to disk through a `.part` file, then extracts only `.ttf`/`.otf` entries via Go's `archive/zip`. Archives are never fully loaded into RAM.
+- **Interactive TUI (alternate screen):**
+  - Header with version, platform (`Termux` / `macOS` / `Linux`), user label, and live online/offline status.
+  - Searchable multi-select font list with virtual scrolling and cached indicators (`(cached) ✓`).
+  - Install new fonts or instantly switch the active font from the local cache.
+  - Live download/installation progress and queue status.
   - Scrollable, colorized activity log viewer.
-  - Profile backup & restore (`config.json`).
-- **Offline Fallback:** If GitHub is unreachable or the API rate limit is hit, Mux-NF falls back to the release page HTML and then to locally cached `.zip` archives.
-- **Headless CLI Mode:** Scriptable non-interactive flags for automation.
+  - Profile backup & restore (list of cached fonts in `config.json`).
+- **Resilient Fetching:** If GitHub is unreachable or the API rate limit (`403`) is hit, Mux-NF falls back to the release page HTML, then to locally cached `.zip` archives (offline mode).
+- **Headless CLI Mode:** Scriptable, non-interactive font installation for automation.
+
+## Requirements
+
+- **Go 1.27 or newer** (only needed to build; the installer compiles from source).
+- **git** (used by the installer).
+- A terminal with 256-color support for the TUI.
 
 ## Installation
 
-Run this single command in your terminal:
+### One-line Installer
 
 ```bash
 curl -fsSL https://mux-nf.razael-fox.my.id/install | bash
 ```
 
+The installer clones the repository, compiles the Go binary, and installs it to:
+
+- **Termux:** `$PREFIX/bin/mux-nf` (installs Go and Git automatically via `pkg`/`pacman` if missing).
+- **Linux/macOS:** `/usr/local/bin/mux-nf` if writable, otherwise `~/.local/bin/mux-nf`. Go and Git must already be installed.
+
 > **Fallback:** Install directly from GitHub:
 > ```bash
 > curl -fsSL https://raw.githubusercontent.com/Razael-Fox/Mux-NF/main/install.sh | bash
+> ```
+
+> **Note:** Until the Go rewrite is merged into `main`, build it from the `go-version` branch:
+> ```bash
+> git clone -b go-version https://github.com/Razael-Fox/Mux-NF.git
+> cd Mux-NF
+> CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o mux-nf .
+> ./mux-nf
 > ```
 
 ### Build from Source
@@ -38,62 +60,104 @@ curl -fsSL https://mux-nf.razael-fox.my.id/install | bash
 ```bash
 git clone https://github.com/Razael-Fox/Mux-NF.git
 cd Mux-NF
-CGO_ENABLED=1 go build -ldflags="-s -w" -o mux-nf .
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o mux-nf .
 ```
+
+Move the binary somewhere on your `PATH` (for example `~/bin` or `$PREFIX/bin` on Termux).
 
 ### Cross-Compilation
 
+The project is pure Go, so `CGO_ENABLED=0` produces static binaries for every target:
+
 ```bash
-GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o build/mux-nf-linux-arm64 .
-GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o build/mux-nf-linux-amd64 .
-GOOS=darwin GOARCH=arm64 go build -ldflags="-s -w" -o build/mux-nf-darwin-arm64 .
+CGO_ENABLED=0 GOOS=linux  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-linux-arm64 .
+CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-linux-amd64 .
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-darwin-arm64 .
+CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-darwin-amd64 .
 ```
+
+On Termux, build natively (no cross-compilation needed).
 
 ## Usage
 
+### Interactive Mode
+
+Run `mux-nf` without arguments to open the TUI menu:
+
+```bash
+mux-nf
+```
+
+Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Clear Cache**, and **Exit**. In the menu use `↑`/`↓` (or `j`/`k`) and `Enter`. In the font list, typing goes straight into the search box; use `↑`/`↓`, `PgUp`/`PgDn`, `Space` to toggle a selection, `Enter` to confirm, and `Esc` to go back. `Ctrl+C` quits.
+
+### Headless CLI Mode
+
+```bash
+mux-nf --install FiraCode
+mux-nf --font "FiraCode,JetBrainsMono"
+mux-nf FiraCode Meslo JetBrainsMono
+```
+
+Font names are matched case-insensitively: exact name first, then `.zip` suffix, then prefix (so `Fira` matches `FiraCode.zip`).
+
+| Option | Description |
+| --- | --- |
+| `-i, --install <list>` | Install one or more fonts (comma-separated) |
+| `-f, --font <list>` | Alias for `--install` |
+| `-c, --cache`, `--clear` | Clear the font cache before proceeding |
+| `-v, --version` | Print version and exit |
+| `-h, --help` | Display help and exit |
+
+Both `--install=<list>` and `--font=<list>` forms are accepted. Bare arguments are treated as font names. Exit codes: `0` success, `1` runtime failure, `2` invalid arguments.
+
 ### Authentication (optional but recommended)
 
-GitHub limits unauthenticated API requests to 60 per hour per IP — shared or
-mobile networks can hit this quickly. Mux-NF handles that automatically (it
-falls back to the release page, then to cached fonts), but you can avoid it
-entirely by providing a token:
+GitHub limits unauthenticated API requests to 60 per hour per IP — shared or mobile networks can hit this quickly. Mux-NF handles that automatically (release page, then cached fonts), but a token avoids the limit entirely. Resolution order:
 
-- **GitHub CLI (automatic):** if `gh` is installed and logged in, Mux-NF uses
-  `gh auth token` on its own.
-  ```bash
-  gh auth login
-  ```
-- **Environment variable:**
-  ```bash
-  export GITHUB_TOKEN=ghp_xxxxxxxxxxxx
-  ```
-  `GH_TOKEN` is also recognized.
+1. `GITHUB_TOKEN`
+2. `GH_TOKEN`
+3. `gh auth token` — automatic if the GitHub CLI is installed and logged in
 
-- **Interactive Mode:** Launch the full-screen TUI menu:
-  ```bash
-  mux-nf
-  ```
-- **Headless Install:** Install specific fonts directly:
-  ```bash
-  mux-nf --install FiraCode
-  mux-nf --font "FiraCode,JetBrainsMono"
-  mux-nf FiraCode Meslo JetBrainsMono
-  ```
-- **Clear Cache:** Free up storage space:
-  ```bash
-  mux-nf --cache
-  ```
-- **Help & Version:**
-  ```bash
-  mux-nf --help
-  mux-nf --version
-  ```
+```bash
+gh auth login
+# or
+export GITHUB_TOKEN=ghp_xxxxxxxxxxxx
+```
+
+The token is looked up once per run. It is only used for GitHub API requests and never written to disk by Mux-NF.
+
+### Paths
+
+| | Termux | macOS | Linux |
+| --- | --- | --- | --- |
+| Installed font | `~/.termux/font.ttf` (single active font) | `~/Library/Fonts/NerdFonts` | `~/.local/share/fonts/NerdFonts` |
+| Download cache | `~/.termux/fonts_cache` | `~/.cache/mux-nf` | `~/.cache/mux-nf` |
+| Log file | `~/.mux-nf/logs.txt` | `~/.config/mux-nf/logs.txt` | `~/.config/mux-nf/logs.txt` |
+| Profile config | `~/.mux-nf/config.json` | `~/.config/mux-nf/config.json` | `~/.config/mux-nf/config.json` |
+
+On Termux, installing a font replaces `~/.termux/font.ttf` and runs `termux-reload-settings` automatically. On Linux, `fc-cache -f` is refreshed after installation.
+
+## Development
+
+```bash
+go test ./...
+go vet ./...
+go build -o mux-nf .
+```
+
+The GitHub client has unit tests that do not touch the network. A live check can be run manually by calling `github.FetchFonts` against a temporary cache directory.
 
 ## Tech Stack
-- [Go](https://go.dev/) (`net/http`, `archive/zip`)
-- [Bubbletea](https://github.com/charmbracelet/bubbletea) (TUI Framework)
-- [Bubbles](https://github.com/charmbracelet/bubbles) (`textinput`, `spinner`, `viewport`)
-- [Lipgloss](https://github.com/charmbracelet/lipgloss) (Tokyo Night styling)
+
+- [Go](https://go.dev/) — `net/http`, `archive/zip`, `os/exec`
+- [Bubbletea](https://github.com/charmbracelet/bubbletea) — TUI framework
+- [Bubbles](https://github.com/charmbracelet/bubbles) — `textinput`, `spinner`, `viewport`
+- [Lipgloss](https://github.com/charmbracelet/lipgloss) — Tokyo Night styling
+
+## License
+
+[MIT](LICENSE) © 2026 razaeldotexe
 
 ## Credits
+
 Built by [Razael](https://github.com/Razael-Fox).
