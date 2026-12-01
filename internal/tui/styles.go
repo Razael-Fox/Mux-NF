@@ -80,6 +80,13 @@ var (
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(ColorWarning).
 			Padding(0, 1)
+
+	// StyleExtractBox is a dedicated container for the scrolling list of
+	// extracted font files, kept visually separate from the progress UI.
+	StyleExtractBox = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(ColorAccent).
+			Padding(0, 1)
 )
 
 // RenderHeader renders a full-width Tokyo Night header bar with dynamic OS icon, user/label, and connectivity status.
@@ -159,6 +166,22 @@ func renderWrappedBox(style lipgloss.Style, text string, termWidth, indent int) 
 	// Border takes 2 columns; Width() excludes border and includes padding (2 columns).
 	styleWidth := boxWidth - 2
 	rendered := style.Width(styleWidth).Render(text)
+	prefix := strings.Repeat(" ", indent)
+	lines := strings.Split(rendered, "\n")
+	for i, line := range lines {
+		lines[i] = prefix + line
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderTitledBox renders pre-formatted multi-line content inside its own
+// bordered container, indented to align with the rest of the screen.
+func renderTitledBox(style lipgloss.Style, content string, termWidth, indent int) string {
+	boxWidth := termWidth - (indent * 2)
+	if boxWidth < 24 {
+		boxWidth = 24
+	}
+	rendered := style.Width(boxWidth - 2).Render(content)
 	prefix := strings.Repeat(" ", indent)
 	lines := strings.Split(rendered, "\n")
 	for i, line := range lines {

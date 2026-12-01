@@ -17,7 +17,8 @@ Mux-NF v2.0.0 is a memory-safe, single-binary Nerd Font manager built with **Go*
   - Header with version, platform (`Termux` / `macOS` / `Linux`), user label, and live online/offline status.
   - Searchable multi-select font list with virtual scrolling and cached indicators (`(cached) ✓`).
   - Install new fonts or instantly switch the active font from the local cache.
-  - Live download/installation progress and queue status.
+  - **(Termux only)** When an archive contains several `.ttf`/`.otf` faces, pick exactly which file to apply as the active Termux font; the recommended regular face is preselected.
+  - Live download/installation progress, with a separate scrollable panel that streams the extracted font files (newest at the bottom).
   - Scrollable, colorized activity log viewer.
   - Profile backup & restore (list of cached fonts in `config.json`).
 - **Resilient Fetching:** If GitHub is unreachable or the API rate limit (`403`) is hit, Mux-NF falls back to the release page HTML, then to locally cached `.zip` archives (offline mode).
@@ -112,6 +113,18 @@ Font names are matched case-insensitively: exact name first, then `.zip` suffix,
 | `-h, --help` | Display help and exit |
 
 Both `--install=<list>` and `--font=<list>` forms are accepted. Bare arguments are treated as font names. Exit codes: `0` success, `1` runtime failure, `2` invalid arguments.
+
+### Termux: Choosing the Active Font File
+
+Termux can only activate a single font at a time (`~/.termux/font.ttf`). When you install an archive that contains more than one `.ttf`/`.otf` face, Mux-NF pauses and shows a picker with every font file in the archive:
+
+- The regular face is preselected and marked `(recommended)`.
+- Use `↑`/`↓` (or `j`/`k`), `PgUp`/`PgDn`, then `Enter` to apply the highlighted file.
+- `Esc` cancels the installation and returns to the menu.
+
+This picker never appears on macOS or Linux, where every font file in the archive is installed. Without an interactive terminal (headless `--install`), Mux-NF still applies the recommended regular face automatically.
+
+During extraction, the extracted `.ttf`/`.otf` files stream into a dedicated bordered panel that scrolls upward as new files are processed, so it never overlaps the progress or queue UI.
 
 ### Authentication (optional but recommended)
 

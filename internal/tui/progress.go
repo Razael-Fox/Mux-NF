@@ -28,13 +28,26 @@ const (
 	itemFailed
 )
 
+// maxExtractedLog caps the scrolling "extracted files" feed kept in memory.
+const maxExtractedLog = 100
+
+// choiceRequest asks the UI to pick which font file inside an archive should be
+// applied as the active Termux font.
+type choiceRequest struct {
+	asset       string
+	files       []installer.FontFile
+	recommended string
+}
+
 type processEvent struct {
-	index    int
-	state    itemState
-	status   string
-	progress float64
-	errMsg   string
-	allDone  bool
+	index     int
+	state     itemState
+	status    string
+	progress  float64
+	errMsg    string
+	allDone   bool
+	extracted string
+	choice    *choiceRequest
 }
 
 type progressMsg processEvent
@@ -53,7 +66,16 @@ type progressModel struct {
 	termWidth  int
 	termHeight int
 	ch         chan processEvent
+	choiceCh   chan string
 	cancel     context.CancelFunc
+
+	extracted []string
+
+	choosing          bool
+	choiceAsset       string
+	choiceFiles       []installer.FontFile
+	choiceCursor      int
+	choiceRecommended string
 }
 
 func newProgressModel(cfg platform.Config, fonts []github.FontAsset, termWidth, termHeight int) progressModel {
@@ -83,8 +105,9 @@ func (m *progressModel) setSize(termWidth, termHeight int) {
 func (m *progressModel) start() tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
+	m.choiceCh = make(chan string, 1)
 
-	go runProcessQueue(ctx, m.cfg, m.fonts, m.ch)
+	go runProcessQueue(ctx, m.cfg, m.fonts, m.choiceCh, m.ch)
 	return waitForProcessEvent(m.ch)
 }
 
@@ -104,7 +127,13 @@ func waitForProcessEvent(ch <-chan processEvent) tea.Cmd {
 	}
 }
 
-func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.FontAsset, ch chan<- processEvent) {
+// needsFontChoice reports whether the user should pick a font file before
+// installing. Only the single-font Termux setup exposes this choice.
+func needsFontChoice(cfg platform.Config, files []installer.FontFile) bool {
+	return cfg.Platform == platform.Termux && len(files) > 1
+}
+
+func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.FontAsset, choiceCh <-chan string, ch chan<- processEvent) {
 	defer close(ch)
 
 	for i, font := range fonts {
@@ -156,14 +185,48 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 			return
 		}
 
+		// Termux can only activate one font file at a time, so let the user
+		// choose which .ttf/.otf from the archive should be applied.
+		entry := ""
+		status := "Extracting & installing..."
+		if files, err := installer.ListFontFiles(zipPath); err == nil && needsFontChoice(cfg, files) {
+			ch <- processEvent{
+				index:    i,
+				state:    itemActive,
+				status:   "Waiting for font file selection...",
+				progress: 1.0,
+				choice: &choiceRequest{
+					asset:       font.Name,
+					files:       files,
+					recommended: installer.RecommendedEntry(files),
+				},
+			}
+
+			select {
+			case entry = <-choiceCh:
+				status = "Applying selected font file..."
+			case <-ctx.Done():
+				return
+			}
+		}
+
 		ch <- processEvent{
 			index:    i,
 			state:    itemActive,
-			status:   "Extracting & installing...",
+			status:   status,
 			progress: 1.0,
 		}
 
-		if err := installer.Install(zipPath, cfg); err != nil {
+		err := installer.InstallSelected(zipPath, entry, cfg, func(name string) {
+			ch <- processEvent{
+				index:     i,
+				state:     itemActive,
+				status:    "Extracted " + name,
+				progress:  1.0,
+				extracted: name,
+			}
+		})
+		if err != nil {
 			logger.Write(cfg.LogFile, fmt.Sprintf("Failed to install %s: %v", font.Name, err))
 			ch <- processEvent{
 				index:  i,
@@ -192,10 +255,33 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 	}
 }
 
+func (m *progressModel) addExtracted(name string) {
+	m.extracted = append(m.extracted, name)
+	if len(m.extracted) > maxExtractedLog {
+		m.extracted = m.extracted[len(m.extracted)-maxExtractedLog:]
+	}
+}
+
 func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case progressMsg:
 		ev := processEvent(msg)
+		if ev.choice != nil {
+			// The queue is blocked until a selection is sent on choiceCh.
+			m.choosing = true
+			m.choiceAsset = ev.choice.asset
+			m.choiceFiles = ev.choice.files
+			m.choiceRecommended = ev.choice.recommended
+			m.choiceCursor = recommendedIndex(ev.choice.files, ev.choice.recommended)
+			m.statusText = ev.status
+			m.progress = ev.progress
+			return m, nil
+		}
+
+		if ev.extracted != "" {
+			m.addExtracted(ev.extracted)
+		}
+
 		if ev.index >= 0 && ev.index < len(m.states) {
 			m.currentIdx = ev.index
 			m.states[ev.index] = ev.state
@@ -215,6 +301,9 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 		return m, waitForProcessEvent(m.ch)
 
 	case tea.KeyMsg:
+		if m.choosing {
+			return m.handleChoiceKey(msg)
+		}
 		if m.finished && (msg.String() == "enter" || msg.String() == "esc" || msg.String() == " ") {
 			return m, func() tea.Msg { return finishProcessingMsg{} }
 		}
@@ -226,7 +315,96 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 	return m, nil
 }
 
+func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) {
+	n := len(m.choiceFiles)
+	switch msg.String() {
+	case "esc":
+		m.stop()
+		m.choosing = false
+		return m, func() tea.Msg { return backToMenuMsg{} }
+	case "up", "k":
+		if n > 0 {
+			m.choiceCursor = (m.choiceCursor - 1 + n) % n
+		}
+	case "down", "j":
+		if n > 0 {
+			m.choiceCursor = (m.choiceCursor + 1) % n
+		}
+	case "pgup":
+		if n > 0 {
+			m.choiceCursor -= m.choicePageSize()
+			if m.choiceCursor < 0 {
+				m.choiceCursor = 0
+			}
+		}
+	case "pgdown":
+		if n > 0 {
+			m.choiceCursor += m.choicePageSize()
+			if m.choiceCursor >= n {
+				m.choiceCursor = n - 1
+			}
+		}
+	case "enter", " ":
+		if n == 0 {
+			return m, nil
+		}
+		chosen := m.choiceFiles[m.choiceCursor]
+		m.choosing = false
+		m.statusText = "Applying " + chosen.Name + "..."
+		if m.choiceCh != nil {
+			select {
+			case m.choiceCh <- chosen.Entry:
+			default:
+			}
+		}
+		return m, waitForProcessEvent(m.ch)
+	}
+	return m, nil
+}
+
+func recommendedIndex(files []installer.FontFile, entry string) int {
+	for i, f := range files {
+		if f.Entry == entry {
+			return i
+		}
+	}
+	return 0
+}
+
+// extractWindow returns how many extracted file names fit in the scrolling panel.
+func (m progressModel) extractWindow() int {
+	if len(m.extracted) == 0 || m.termHeight < 20 {
+		return 0
+	}
+	limit := 3
+	switch {
+	case m.termHeight >= 32:
+		limit = 5
+	case m.termHeight >= 26:
+		limit = 4
+	}
+	if len(m.extracted) < limit {
+		return len(m.extracted)
+	}
+	return limit
+}
+
+func (m progressModel) choicePageSize() int {
+	size := m.termHeight - 18
+	if size < 3 {
+		size = 3
+	}
+	return size
+}
+
 func (m progressModel) View() string {
+	if m.choosing {
+		return m.choiceView()
+	}
+	return m.progressView()
+}
+
+func (m progressModel) progressView() string {
 	var b strings.Builder
 	maxLineW := m.termWidth - 4
 	if maxLineW < 24 {
@@ -290,9 +468,17 @@ func (m progressModel) View() string {
 		fmt.Sprintf("  %s", StyleText.Render(fmt.Sprintf("%d%%", pct)))
 	b.WriteString("  " + bar + "\n\n")
 
+	extractLines := m.extractWindow()
+	// The Termux note is hidden while the extraction panel is visible so both
+	// containers never compete for the same vertical space.
+	showNote := m.cfg.Platform == platform.Termux && total > 1 && extractLines == 0
+
 	// Window the queue list if many fonts are queued so we fit cleanly inside termHeight.
 	maxItems := m.termHeight - 15
-	if m.cfg.Platform == platform.Termux && total > 1 {
+	if extractLines > 0 {
+		maxItems -= extractLines + 3 // box borders + separating blank line
+	}
+	if showNote {
 		maxItems -= 4
 	}
 	if maxItems < 3 {
@@ -336,10 +522,113 @@ func (m progressModel) View() string {
 		}
 	}
 
-	if m.cfg.Platform == platform.Termux && total > 1 {
-		noteText := StyleWarning.Render("Note: On Termux, only one font is active at a time. All selected fonts are cached, and the last one is activated.")
+	if extractLines > 0 {
+		b.WriteString("\n" + m.renderExtractedBox(extractLines, maxLineW))
+	}
+
+	if showNote {
+		noteText := StyleWarning.Render("Note: On Termux, only one font is active at a time. Archives with several faces ask which .ttf/.otf file to apply.")
 		b.WriteString("\n" + renderWrappedBox(StyleNoteBox, noteText, m.termWidth, 2))
 	}
+
+	return b.String()
+}
+
+// renderExtractedBox renders the scrolling extracted-file feed in its own
+// container. New files are appended at the bottom, pushing older names upward.
+func (m progressModel) renderExtractedBox(lines, maxLineW int) string {
+	window := m.extracted
+	if len(window) > lines {
+		window = window[len(window)-lines:]
+	}
+
+	title := StyleSuccess.Render(fmt.Sprintf("Extracted Font Files (%d)", len(m.extracted)))
+	nameWidth := maxLineW - 6
+	if nameWidth < 12 {
+		nameWidth = 12
+	}
+
+	body := make([]string, 0, len(window))
+	for _, name := range window {
+		body = append(body, StyleText.Render(ansi.Truncate(name, nameWidth, "…")))
+	}
+
+	content := title + "\n" + strings.Join(body, "\n")
+	return renderTitledBox(StyleExtractBox, content, m.termWidth, 2)
+}
+
+func (m progressModel) choiceView() string {
+	var b strings.Builder
+	maxLineW := m.termWidth - 4
+	if maxLineW < 24 {
+		maxLineW = 24
+	}
+
+	b.WriteString(fmt.Sprintf("  %s\n\n", StyleTitle.Render("Select Font File to Apply")))
+	b.WriteString(fmt.Sprintf("  %s  %s\n\n",
+		StyleDim.Render("Archive :"),
+		StyleText.Render(ansi.Truncate(m.choiceAsset, maxLineW-10, "…")),
+	))
+
+	note := StyleWarning.Render("Termux activates a single font file. Choose the .ttf/.otf face to install as ~/.termux/font.ttf.")
+	noteBox := renderWrappedBox(StyleNoteBox, note, m.termWidth, 2)
+	b.WriteString(noteBox + "\n\n")
+
+	// Keep the list, count line, and footer inside the viewport: the app header
+	// takes 5 lines (3 + blank spacer), and the remaining chrome is measured
+	// from the rendered note so it adapts to narrow terminals.
+	noteLines := strings.Count(noteBox, "\n") + 1
+	listSpace := m.termHeight - 5 - (4 + noteLines + 4)
+	if listSpace < 3 {
+		listSpace = 3
+	}
+
+	total := len(m.choiceFiles)
+	windowSize := total
+	if windowSize > listSpace {
+		windowSize = listSpace
+	}
+
+	start := 0
+	if m.choiceCursor >= windowSize && windowSize > 0 {
+		start = m.choiceCursor - windowSize + 1
+	}
+	if start+windowSize > total {
+		start = total - windowSize
+	}
+	if start < 0 {
+		start = 0
+	}
+	end := start + windowSize
+
+	for i := start; i < end; i++ {
+		f := m.choiceFiles[i]
+		cursor := "  "
+		nameStyle := StyleText
+		if i == m.choiceCursor {
+			cursor = StyleAccent.Render("❯ ")
+			nameStyle = StyleSecondary
+		}
+
+		tag := ""
+		tagW := 0
+		if strings.EqualFold(f.Entry, m.choiceRecommended) {
+			tag = StyleSuccess.Render(" (recommended)")
+			tagW = 14
+		}
+		nameWidth := maxLineW - 2 - tagW
+		if nameWidth < 10 {
+			nameWidth = 10
+		}
+		b.WriteString(fmt.Sprintf("  %s%s%s\n", cursor, nameStyle.Render(ansi.Truncate(f.Name, nameWidth, "…")), tag))
+	}
+
+	b.WriteString("\n")
+	if total > 0 {
+		countLine := fmt.Sprintf("Showing %d–%d of %d files", start+1, end, total)
+		b.WriteString("  " + StylePrimary.Render(ansi.Truncate(countLine, maxLineW, "…")) + "\n")
+	}
+	b.WriteString("  " + StyleDim.Render(ansi.Truncate("↑↓ Navigate • Enter: Apply • Esc: Cancel", maxLineW, "…")))
 
 	return b.String()
 }
