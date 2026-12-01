@@ -76,6 +76,9 @@ type progressModel struct {
 	choiceFiles       []installer.FontFile
 	choiceCursor      int
 	choiceRecommended string
+
+	glowActive bool
+	glowFrame  int
 }
 
 func newProgressModel(cfg platform.Config, fonts []github.FontAsset, termWidth, termHeight int) progressModel {
@@ -294,11 +297,26 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 
 		if ev.allDone {
 			m.finished = true
+			m.glowActive = false
 			return m, tea.Tick(1500*time.Millisecond, func(time.Time) tea.Msg {
 				return finishProcessingMsg{}
 			})
 		}
+
+		wantGlow := isDownloadingStatus(ev.status)
+		if wantGlow && !m.glowActive {
+			m.glowActive = true
+			return m, tea.Batch(waitForProcessEvent(m.ch), glowTick())
+		}
+		m.glowActive = wantGlow
 		return m, waitForProcessEvent(m.ch)
+
+	case glowTickMsg:
+		if !m.glowActive {
+			return m, nil
+		}
+		m.glowFrame++
+		return m, glowTick()
 
 	case tea.KeyMsg:
 		if m.choosing {
@@ -442,9 +460,14 @@ func (m progressModel) progressView() string {
 			statusStyle = StyleSuccess
 		}
 	}
+	statusLabel := ansi.Truncate(statusMsg, maxLineW-10, "…")
+	statusRendered := statusStyle.Render(statusLabel)
+	if m.glowActive && isDownloadingStatus(statusMsg) {
+		statusRendered = renderGlowText(statusLabel, m.glowFrame)
+	}
 	b.WriteString(fmt.Sprintf("  %s  %s\n\n",
 		StyleDim.Render("Status :"),
-		statusStyle.Render(ansi.Truncate(statusMsg, maxLineW-10, "…")),
+		statusRendered,
 	))
 
 	barWidth := m.termWidth - 12

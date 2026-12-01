@@ -18,7 +18,7 @@ Mux-NF v2.0.0 is a memory-safe, single-binary Nerd Font manager built with **Go*
   - Searchable multi-select font list with virtual scrolling and cached indicators (`(cached) ✓`).
   - Install new fonts or instantly switch the active font from the local cache.
   - **(Termux only)** When an archive contains several `.ttf`/`.otf` faces, pick exactly which file to apply as the active Termux font; the recommended regular face is preselected.
-  - Live download/installation progress, with a separate scrollable panel that streams the extracted font files (newest at the bottom).
+  - Live download/installation progress, with a separate scrollable panel that streams the extracted font files (newest at the bottom). The `Downloading...` status uses a left-to-right glowing sweep with a fading trail.
   - Scrollable, colorized activity log viewer.
   - Profile backup & restore (list of cached fonts in `config.json`).
 - **Resilient Fetching:** If GitHub is unreachable or the API rate limit (`403`) is hit, Mux-NF falls back to the release page HTML, then to locally cached `.zip` archives (offline mode).
