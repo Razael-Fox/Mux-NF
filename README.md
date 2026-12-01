@@ -27,6 +27,7 @@ Mux-NF v2.0.0 is a memory-safe, single-binary Nerd Font manager built with **Go*
 
 - **Go 1.27 or newer** (only needed to build; the installer compiles from source).
 - **git** (used by the installer).
+- **C toolchain / cgo** when building on Termux — required for DNS (see below).
 - A terminal with 256-color support for the TUI.
 
 ## Installation
@@ -51,7 +52,7 @@ The installer clones the repository, compiles the Go binary, and installs it to:
 > ```bash
 > git clone -b go-version https://github.com/Razael-Fox/Mux-NF.git
 > cd Mux-NF
-> CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o mux-nf .
+> go build -trimpath -ldflags="-s -w" -o mux-nf .
 > ./mux-nf
 > ```
 
@@ -60,14 +61,16 @@ The installer clones the repository, compiles the Go binary, and installs it to:
 ```bash
 git clone https://github.com/Razael-Fox/Mux-NF.git
 cd Mux-NF
-CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o mux-nf .
+go build -trimpath -ldflags="-s -w" -o mux-nf .
 ```
 
 Move the binary somewhere on your `PATH` (for example `~/bin` or `$PREFIX/bin` on Termux).
 
+> **Termux/Android:** keep cgo enabled (the default). Do **not** build with `CGO_ENABLED=0`: Android has no `/etc/resolv.conf`, so Go's pure-Go DNS resolver fails and the app reports "offline" even with working Wi-Fi. Building on Termux requires the C toolchain (`pkg install clang`).
+
 ### Cross-Compilation
 
-The project is pure Go, so `CGO_ENABLED=0` produces static binaries for every target:
+The project builds without cgo, so `CGO_ENABLED=0` produces static binaries for desktop targets:
 
 ```bash
 CGO_ENABLED=0 GOOS=linux  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-linux-arm64 .
@@ -76,7 +79,7 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o bu
 CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-darwin-amd64 .
 ```
 
-On Termux, build natively (no cross-compilation needed).
+On Termux, build natively with cgo enabled (the default) instead of cross-compiling.
 
 ## Usage
 
@@ -153,6 +156,22 @@ The GitHub client has unit tests that do not touch the network. A live check can
 - [Bubbletea](https://github.com/charmbracelet/bubbletea) — TUI framework
 - [Bubbles](https://github.com/charmbracelet/bubbles) — `textinput`, `spinner`, `viewport`
 - [Lipgloss](https://github.com/charmbracelet/lipgloss) — Tokyo Night styling
+
+## Troubleshooting
+
+### The header shows "offline" but Wi-Fi works
+
+On Termux this usually means the binary was built with `CGO_ENABLED=0`. Android has no `/etc/resolv.conf`, so Go's pure-Go resolver cannot resolve `api.github.com`. Rebuild with cgo enabled (the default):
+
+```bash
+go build -trimpath -ldflags="-s -w" -o mux-nf .
+```
+
+Confirm your network separately with `curl -I https://api.github.com`.
+
+### GitHub API returns 403
+
+The unauthenticated quota (60 requests/hour per IP) is exhausted. Mux-NF falls back automatically; to restore the higher limit, run `gh auth login` or set `GITHUB_TOKEN`.
 
 ## License
 
