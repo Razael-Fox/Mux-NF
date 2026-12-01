@@ -73,6 +73,72 @@ func TestFontListFilterAndMultiSelect(t *testing.T) {
 	}
 }
 
+func TestFontListEnterInstallsHighlightedFontWithoutSelection(t *testing.T) {
+	fonts := []github.FontAsset{
+		{Name: "FiraCode.zip"},
+		{Name: "Hack.zip"},
+	}
+
+	fl := newFontListModel("Select Fonts to Install", fonts, true, 60, 30)
+	for _, r := range "fira" {
+		fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	if len(fl.filtered) != 1 {
+		t.Fatalf("expected 1 filtered font, got %d", len(fl.filtered))
+	}
+
+	// Enter without Space must install the highlighted font instead of going back.
+	_, cmd := fl.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("expected Enter to confirm the highlighted font")
+	}
+	res, ok := cmd().(fontsConfirmedMsg)
+	if !ok || len(res.fonts) != 1 || res.fonts[0].Name != "FiraCode.zip" {
+		t.Fatalf("expected single FiraCode.zip install, got %#v", res)
+	}
+}
+
+func TestFontListEnterWithNoMatchesIsNoOp(t *testing.T) {
+	fonts := []github.FontAsset{{Name: "FiraCode.zip"}}
+	fl := newFontListModel("Select Fonts to Install", fonts, true, 60, 30)
+	for _, r := range "zzz" {
+		fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	if len(fl.filtered) != 0 {
+		t.Fatalf("expected no matches, got %d", len(fl.filtered))
+	}
+
+	_, cmd := fl.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		t.Fatalf("expected no confirmation with an empty result list, got %#v", cmd())
+	}
+}
+
+func TestFontListEnterInstallsAllMarkedFonts(t *testing.T) {
+	fonts := []github.FontAsset{
+		{Name: "Hack.zip"},
+		{Name: "FiraCode.zip"},
+	}
+	fl := newFontListModel("Select Fonts to Install", fonts, true, 60, 30)
+
+	// Mark both fonts with Space.
+	for _, r := range "zip" {
+		fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeySpace})
+	fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeyDown})
+	fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeySpace})
+
+	_, cmd := fl.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("expected Enter to confirm the marked fonts")
+	}
+	res, ok := cmd().(fontsConfirmedMsg)
+	if !ok || len(res.fonts) != 2 {
+		t.Fatalf("expected 2 confirmed fonts, got %#v", res)
+	}
+}
+
 func TestAppRenderHeaderAndDynamicOnlineStatus(t *testing.T) {
 	cfgTermux := platform.Config{
 		Platform:    platform.Termux,

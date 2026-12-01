@@ -196,6 +196,14 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 						chosen = append(chosen, f)
 					}
 				}
+				// Nothing was marked with Space: install the highlighted font
+				// so a single font can be downloaded with one Enter.
+				if len(chosen) == 0 && len(m.filtered) > 0 {
+					chosen = append(chosen, m.filtered[m.cursor])
+				}
+				if len(chosen) == 0 {
+					return m, nil
+				}
 				return m, func() tea.Msg { return fontsConfirmedMsg{fonts: chosen} }
 			}
 			if len(m.filtered) > 0 {
@@ -312,9 +320,13 @@ func (m fontListModel) View() string {
 		b.WriteString("  " + StylePrimary.Render(ansi.Truncate(countLine, maxLineW, "…")) + "\n")
 	}
 
-	helpText := "↑↓ Navigate • Enter: Confirm • Esc: Back"
+	helpText := "↑↓ Navigate • Enter: Select • Esc: Back"
 	if m.multiSelect {
-		helpText = "Space: Toggle • Enter: Confirm • Esc: Back"
+		if len(m.selected) > 0 {
+			helpText = fmt.Sprintf("Space: Toggle • Enter: Install %d selected • Esc: Back", len(m.selected))
+		} else {
+			helpText = "↑↓ Navigate • Enter: Install • Space: Mark • Esc: Back"
+		}
 	}
 	b.WriteString("  " + StyleDim.Render(ansi.Truncate(helpText, maxLineW, "…")))
 
