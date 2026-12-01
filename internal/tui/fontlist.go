@@ -1,0 +1,322 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/Razael-Fox/Mux-NF/internal/github"
+)
+
+type fontsConfirmedMsg struct {
+	fonts []github.FontAsset
+}
+
+type backToMenuMsg struct{}
+
+type fontListModel struct {
+	title       string
+	allFonts    []github.FontAsset
+	filtered    []github.FontAsset
+	selected    map[string]bool
+	multiSelect bool
+	cursor      int
+	offset      int
+	windowSize  int
+	termWidth   int
+	search      textinput.Model
+}
+
+func newFontListModel(title string, fonts []github.FontAsset, multiSelect bool, termWidth, termHeight int) fontListModel {
+	ti := textinput.New()
+	ti.Placeholder = "type to filter..."
+	ti.Prompt = ""
+	ti.TextStyle = StyleText
+	ti.PlaceholderStyle = StyleDim
+	ti.Focus()
+
+	m := fontListModel{
+		title:       title,
+		allFonts:    fonts,
+		filtered:    fonts,
+		selected:    make(map[string]bool),
+		multiSelect: multiSelect,
+		search:      ti,
+	}
+	m.setSize(termWidth, termHeight)
+	return m
+}
+
+func (m *fontListModel) setSize(termWidth, termHeight int) {
+	if termWidth <= 0 {
+		termWidth = 60
+	}
+	if termHeight <= 0 {
+		termHeight = 24
+	}
+	m.termWidth = termWidth
+
+	searchInner := termWidth - 8 // 2 indent + 2 border + 2 padding + 2 right margin
+	if searchInner < 20 {
+		searchInner = 20
+	}
+	if searchInner > 60 {
+		searchInner = 60
+	}
+	inputW := searchInner - 10
+	if inputW < 8 {
+		inputW = 8
+	}
+	m.search.Width = inputW
+
+	// Header(3) + blank(1) + Title(1) + blank(1) + SearchBox(3) + blank(1) + Footer(3) = 13 lines
+	avail := termHeight - 13
+	if avail < 4 {
+		avail = 4
+	}
+	m.windowSize = avail
+	m.clampScroll()
+}
+
+func (m *fontListModel) applyFilter() {
+	q := strings.ToLower(strings.TrimSpace(m.search.Value()))
+	if q == "" {
+		m.filtered = m.allFonts
+	} else {
+		out := make([]github.FontAsset, 0, len(m.allFonts))
+		for _, f := range m.allFonts {
+			if strings.Contains(strings.ToLower(f.Name), q) {
+				out = append(out, f)
+			}
+		}
+		m.filtered = out
+	}
+	m.cursor = 0
+	m.offset = 0
+}
+
+func (m *fontListModel) clampScroll() {
+	n := len(m.filtered)
+	if n == 0 {
+		m.cursor = 0
+		m.offset = 0
+		return
+	}
+	if m.cursor >= n {
+		m.cursor = n - 1
+	}
+	if m.cursor < 0 {
+		m.cursor = 0
+	}
+	if m.cursor < m.offset {
+		m.offset = m.cursor
+	} else if m.cursor >= m.offset+m.windowSize {
+		m.offset = m.cursor - m.windowSize + 1
+	}
+	if m.offset < 0 {
+		m.offset = 0
+	}
+}
+
+func (m fontListModel) Init() tea.Cmd {
+	return textinput.Blink
+}
+
+func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.KeyMsg:
+		switch msg.String() {
+		case "esc":
+			return m, func() tea.Msg { return backToMenuMsg{} }
+
+		case "up":
+			n := len(m.filtered)
+			if n > 0 {
+				if m.cursor > 0 {
+					m.cursor--
+				} else {
+					m.cursor = n - 1
+				}
+				m.clampScroll()
+			}
+			return m, nil
+
+		case "down":
+			n := len(m.filtered)
+			if n > 0 {
+				if m.cursor < n-1 {
+					m.cursor++
+				} else {
+					m.cursor = 0
+				}
+				m.clampScroll()
+			}
+			return m, nil
+
+		case "pgup":
+			if len(m.filtered) > 0 {
+				m.cursor -= m.windowSize
+				if m.cursor < 0 {
+					m.cursor = 0
+				}
+				m.clampScroll()
+			}
+			return m, nil
+
+		case "pgdown":
+			if n := len(m.filtered); n > 0 {
+				m.cursor += m.windowSize
+				if m.cursor >= n {
+					m.cursor = n - 1
+				}
+				m.clampScroll()
+			}
+			return m, nil
+
+		case " ":
+			if m.multiSelect && len(m.filtered) > 0 {
+				name := m.filtered[m.cursor].Name
+				if m.selected[name] {
+					delete(m.selected, name)
+				} else {
+					m.selected[name] = true
+				}
+				return m, nil
+			}
+
+		case "enter":
+			if m.multiSelect {
+				chosen := make([]github.FontAsset, 0, len(m.selected))
+				for _, f := range m.allFonts {
+					if m.selected[f.Name] {
+						chosen = append(chosen, f)
+					}
+				}
+				return m, func() tea.Msg { return fontsConfirmedMsg{fonts: chosen} }
+			}
+			if len(m.filtered) > 0 {
+				chosen := []github.FontAsset{m.filtered[m.cursor]}
+				return m, func() tea.Msg { return fontsConfirmedMsg{fonts: chosen} }
+			}
+			return m, nil
+		}
+	}
+
+	prevVal := m.search.Value()
+	var cmd tea.Cmd
+	m.search, cmd = m.search.Update(msg)
+	if m.search.Value() != prevVal {
+		m.applyFilter()
+	}
+	return m, cmd
+}
+
+func (m fontListModel) View() string {
+	var b strings.Builder
+	maxLineW := m.termWidth - 4
+	if maxLineW < 24 {
+		maxLineW = 24
+	}
+
+	b.WriteString("  " + StyleSubtitle.Render(ansi.Truncate(m.title, maxLineW, "…")) + "\n\n")
+
+	searchW := m.termWidth - 6
+	if searchW < 24 {
+		searchW = 24
+	}
+	if searchW > 64 {
+		searchW = 64
+	}
+	searchContent := StyleSecondary.Render("Search: ") + m.search.View()
+	searchBox := StyleSearchBox.Width(searchW).Render(searchContent)
+	for _, line := range strings.Split(searchBox, "\n") {
+		b.WriteString("  " + line + "\n")
+	}
+	b.WriteString("\n")
+
+	total := len(m.filtered)
+	if total == 0 {
+		b.WriteString("  " + StyleError.Render("No matching fonts found.") + "\n")
+		for i := 1; i < m.windowSize; i++ {
+			b.WriteString("\n")
+		}
+	} else {
+		end := m.offset + m.windowSize
+		if end > total {
+			end = total
+		}
+		visible := m.filtered[m.offset:end]
+		for i, font := range visible {
+			actualIdx := m.offset + i
+			isHighlighted := actualIdx == m.cursor
+			isSelected := m.selected[font.Name]
+
+			cursor := "  "
+			if isHighlighted {
+				cursor = StyleAccent.Render("❯ ")
+			}
+
+			check := ""
+			checkW := 0
+			if m.multiSelect {
+				checkW = 2
+				if isSelected {
+					check = StyleSecondary.Render("● ")
+				} else {
+					check = StyleDim.Render("○ ")
+				}
+			}
+
+			nameStyle := StyleText
+			if font.IsCached {
+				nameStyle = StyleSuccess
+			}
+			if isHighlighted {
+				nameStyle = lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true)
+			}
+
+			cachedTag := ""
+			cachedW := 0
+			if font.IsCached {
+				cachedTag = StyleSuccess.Render(" (cached) ✓")
+				cachedW = 11
+			}
+
+			availName := maxLineW - 2 - checkW - cachedW
+			if availName < 8 {
+				availName = 8
+			}
+			displayName := ansi.Truncate(font.Name, availName, "…")
+
+			b.WriteString(fmt.Sprintf("  %s%s%s%s\n", cursor, check, nameStyle.Render(displayName), cachedTag))
+		}
+		for i := len(visible); i < m.windowSize; i++ {
+			b.WriteString("\n")
+		}
+	}
+
+	b.WriteString("\n")
+	if total > 0 {
+		end := m.offset + m.windowSize
+		if end > total {
+			end = total
+		}
+		countLine := fmt.Sprintf("Showing %d–%d of %d results", m.offset+1, end, total)
+		if m.multiSelect && len(m.selected) > 0 {
+			countLine += fmt.Sprintf(" • %d selected", len(m.selected))
+		}
+		b.WriteString("  " + StylePrimary.Render(ansi.Truncate(countLine, maxLineW, "…")) + "\n")
+	}
+
+	helpText := "↑↓ Navigate • Enter: Confirm • Esc: Back"
+	if m.multiSelect {
+		helpText = "Space: Toggle • Enter: Confirm • Esc: Back"
+	}
+	b.WriteString("  " + StyleDim.Render(ansi.Truncate(helpText, maxLineW, "…")))
+
+	return b.String()
+}
