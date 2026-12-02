@@ -1,0 +1,192 @@
+name: Release
+
+# Build Mux-NF for every supported OS/arch WITHOUT cgo, tag a new semver
+# version, and publish a GitHub Release whose changelog is auto-generated from
+# commit messages with links to the commit hashes.
+on:
+  push:
+    branches:
+      - go-version
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Version + changelog
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      prev_tag: ${{ steps.ver.outputs.prev_tag }}
+    steps:
+      - name: Checkout (full history + tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute next version
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Highest existing vX.Y.Z tag, if any.
+          prev_tag="$(git tag --list 'v*' --sort=-v:refname | head -n1 || true)"
+          echo "prev_tag=${prev_tag}"
+          echo "prev_tag=${prev_tag}" >> "${GITHUB_OUTPUT}"
+
+          if [ -n "${prev_tag}" ]; then
+            base="${prev_tag#v}"
+          else
+            base="$(cat VERSION 2>/dev/null | tr -d '[:space:]' || echo '0.0.0')"
+            [ -n "${base}" ] || base="0.0.0"
+          fi
+
+          major=0; minor=0; patch=0
+          IFS='.' read -r major minor patch <<< "${base}"
+          major="${major:-0}"; minor="${minor:-0}"
+          patch="${patch%%[^0-9]*}"; patch="${patch:-0}"
+
+          if [ -n "${prev_tag}" ]; then
+            # Bump patch over the last released tag.
+            patch=$(( patch + 1 ))
+          fi
+
+          version="v${major}.${minor}.${patch}"
+          echo "version=${version}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Generate changelog (commit messages + commit-hash links)
+        shell: bash
+        env:
+          REPO_URL: "${{ github.server_url }}/${{ github.repository }}"
+        run: |
+          set -euo pipefail
+
+          prev_tag="${{ steps.ver.outputs.prev_tag }}"
+          version="${{ steps.ver.outputs.version }}"
+          if [ -n "${prev_tag}" ]; then
+            range="${prev_tag}..HEAD"
+            since="since ${prev_tag}"
+          else
+            range="HEAD"
+            since="full history"
+          fi
+
+          out="changelog.md"
+          {
+            echo "## ${version}"
+            echo
+            echo "_Changelog auto-generated ${since} (${GITHUB_SHA:0:7})._"
+            echo
+            if git rev-list --no-merges --count "${range}" 2>/dev/null | grep -qE '^[1-9]'; then
+              git log "${range}" --no-merges --format='%H%x1f%s' \
+                | while IFS=$'\x1f' read -r full subject; do
+                    short="${full:0:7}"
+                    printf -- '- %s ([%s](%s/commit/%s))\n' \
+                      "${subject}" "${short}" "${REPO_URL}" "${full}"
+                  done
+            else
+              echo "- No new commits."
+            fi
+          } > "${out}"
+
+          echo "----- ${out} -----"
+          cat "${out}"
+
+      - name: Upload changelog
+        uses: actions/upload-artifact@v4
+        with:
+          name: changelog
+          path: changelog.md
+          retention-days: 1
+
+  build:
+    name: Build ${{ matrix.os }}-${{ matrix.arch }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux,   arch: amd64 }
+          - { os: linux,   arch: arm64 }
+          - { os: darwin,  arch: amd64 }
+          - { os: darwin,  arch: arm64 }
+          - { os: windows, arch: amd64 }
+          - { os: windows, arch: arm64 }
+    env:
+      # No cgo: pure-Go, static, cross-compiled binaries.
+      CGO_ENABLED: "0"
+      GOOS: ${{ matrix.os }}
+      GOARCH: ${{ matrix.arch }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build (no cgo)
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="mux-nf-${{ matrix.os }}-${{ matrix.arch }}"
+          ext=""
+          if [ "${{ matrix.os }}" = "windows" ]; then ext=".exe"; fi
+          mkdir -p dist
+          app_version="${{ needs.prepare.outputs.version }}"
+          app_version="${app_version#v}" # main.Version is bare; UI/CLI adds "v".
+          go build -trimpath \
+            -ldflags="-s -w -X main.Version=${app_version}" \
+            -o "dist/${name}${ext}" .
+          # Prove it's a static, non-cgo binary.
+          if command -v file >/dev/null 2>&1; then file "dist/${name}${ext}"; fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mux-nf-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Create release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Download changelog
+        uses: actions/download-artifact@v4
+        with:
+          name: changelog
+          path: .
+
+      - name: List artifacts
+        shell: bash
+        run: ls -lR dist
+
+      - name: Create tag + GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.version }}
+          name: Mux-NF ${{ needs.prepare.outputs.version }}
+          body_path: changelog.md
+          draft: false
+          prerelease: false
+          make_latest: true
+          files: dist/*

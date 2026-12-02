@@ -82,6 +82,18 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bu
 
 On Termux, build natively with cgo enabled (the default) instead of cross-compiling.
 
+### Automated multi-OS releases (GitHub Actions)
+
+`.github/workflows/release.yml` runs on every push to `go-version` (and via **Run workflow**). It:
+
+- builds **static, no-cgo** binaries (`CGO_ENABLED=0`) for **linux** amd64/arm64, **darwin** amd64/arm64, **windows** amd64/arm64,
+- stamps `main.Version` with the new version (`go build -ldflags="-X main.Version=..."`),
+- computes the next **semver** tag (`vMAJOR.MINOR.PATCH`, patch bump from the latest `v*` tag, otherwise `VERSION`),
+- creates the git tag and a **GitHub Release**, with an **auto-generated changelog** listing each commit message linked to its commit hash,
+- attaches all binaries to the release.
+
+> **Caveat:** these no-cgo artifacts are what the workflow produces, but this project's own runtime note still stands — **Termux/Android needs a cgo build** (`CGO_ENABLED=1`, `pkg install clang`) because Android lacks `/etc/resolv.conf`. Use this no-CGO workflow for desktop Linux/macOS (and Windows-compilable output), and keep building Termux locally/natively with cgo.
+
 ## Usage
 
 ### Interactive Mode
