@@ -25,19 +25,20 @@ func TestRenderGlowTextPreservesPlainText(t *testing.T) {
 
 func TestGlowIntensityFadesBehindHead(t *testing.T) {
 	head := 8
-	if got := glowIntensity(head, head); got != 1 {
+	trail := glowTrailWidth
+	if got := glowIntensity(head, head, trail); got != 1 {
 		t.Fatalf("expected full intensity at the head, got %v", got)
 	}
-	if got := glowIntensity(head+1, head); got != 0 {
+	if got := glowIntensity(head+1, head, trail); got != 0 {
 		t.Fatalf("expected no glow ahead of the head, got %v", got)
 	}
-	if got := glowIntensity(head-glowTrailWidth, head); got != 0 {
-		t.Fatalf("expected the trail to end after %d chars, got %v", glowTrailWidth, got)
+	if got := glowIntensity(head-trail, head, trail); got != 0 {
+		t.Fatalf("expected the trail to end after %d chars, got %v", trail, got)
 	}
 
 	prev := 1.0
-	for i := head - 1; i > head-glowTrailWidth; i-- {
-		v := glowIntensity(i, head)
+	for i := head - 1; i > head-trail; i-- {
+		v := glowIntensity(i, head, trail)
 		if v >= prev {
 			t.Fatalf("expected intensity to fade behind the head at index %d: %v >= %v", i, v, prev)
 		}
@@ -46,17 +47,18 @@ func TestGlowIntensityFadesBehindHead(t *testing.T) {
 }
 
 func TestGlowColorRamp(t *testing.T) {
-	if glowColor(0) != glowBase {
-		t.Fatalf("expected base color at 0, got %s", glowColor(0))
+	theme := statusThemes[statusDownloading]
+	if statusColor(0, theme) != glowBase {
+		t.Fatalf("expected base color at 0, got %s", statusColor(0, theme))
 	}
-	if glowColor(1) != glowPeak {
-		t.Fatalf("expected peak color at 1, got %s", glowColor(1))
+	if statusColor(1, theme) != glowPeak {
+		t.Fatalf("expected peak color at 1, got %s", statusColor(1, theme))
 	}
-	if glowColor(0.7) != glowMid {
-		t.Fatalf("expected mid color at 0.7, got %s", glowColor(0.7))
+	if statusColor(0.7, theme) != glowMid {
+		t.Fatalf("expected mid color at 0.7, got %s", statusColor(0.7, theme))
 	}
-	if glowColor(0.3) == glowBase || glowColor(0.3) == glowMid {
-		t.Fatalf("expected an interpolated color at 0.3, got %s", glowColor(0.3))
+	if statusColor(0.3, theme) == glowBase || statusColor(0.3, theme) == glowMid {
+		t.Fatalf("expected an interpolated color at 0.3, got %s", statusColor(0.3, theme))
 	}
 }
 

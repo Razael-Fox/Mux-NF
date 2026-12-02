@@ -43,11 +43,20 @@ type processEvent struct {
 	index     int
 	state     itemState
 	status    string
+	kind      statusKind
 	progress  float64
 	errMsg    string
 	allDone   bool
 	extracted string
+	fontFiles []string
 	choice    *choiceRequest
+}
+
+// panelEntry is a font file of the current archive shown in the extraction
+// panel; Done becomes true once the file has been extracted.
+type panelEntry struct {
+	Name string
+	Done bool
 }
 
 type progressMsg processEvent
@@ -70,6 +79,7 @@ type progressModel struct {
 	cancel     context.CancelFunc
 
 	extracted []string
+	panel     []panelEntry
 
 	choosing          bool
 	choiceAsset       string
@@ -79,6 +89,11 @@ type progressModel struct {
 
 	glowActive bool
 	glowFrame  int
+
+	// statusKind drives which animation state the comet animation renders.
+	statusKind      statusKind
+	lastFailure     string
+	lastFailureKind statusKind
 }
 
 func newProgressModel(cfg platform.Config, fonts []github.FontAsset, termWidth, termHeight int) progressModel {
@@ -146,10 +161,23 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 
 		zipPath := filepath.Join(cfg.CacheDir, font.Name)
 		if _, err := os.Stat(zipPath); os.IsNotExist(err) {
+			// Fail fast with a clear reason instead of a cryptic I/O error mid-download.
+			if msg, bad := diskSpaceFailure(cfg.CacheDir, font.Size); bad {
+				logger.Write(cfg.LogFile, fmt.Sprintf("Not enough disk space for %s", font.Name))
+				ch <- processEvent{index: i, state: itemFailed, status: msg, kind: statusDiskFull}
+				continue
+			}
+			if msg, bad := memoryPressureFailure(); bad {
+				logger.Write(cfg.LogFile, fmt.Sprintf("Low memory, skipping %s", font.Name))
+				ch <- processEvent{index: i, state: itemFailed, status: msg, kind: statusMemory}
+				continue
+			}
+
 			ch <- processEvent{
 				index:    i,
 				state:    itemActive,
 				status:   "Downloading...",
+				kind:     statusDownloading,
 				progress: 0,
 			}
 
@@ -159,6 +187,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 					index:    i,
 					state:    itemActive,
 					status:   "Downloading...",
+					kind:     statusDownloading,
 					progress: ratio,
 				}:
 				default:
@@ -166,10 +195,12 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 			})
 			if err != nil {
 				logger.Write(cfg.LogFile, fmt.Sprintf("Failed to download %s: %v", font.Name, err))
+				kind, msg := classifyFailure(err)
 				ch <- processEvent{
 					index:  i,
 					state:  itemFailed,
-					status: "Download failed",
+					status: msg,
+					kind:   kind,
 					errMsg: err.Error(),
 				}
 				continue
@@ -188,11 +219,34 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 			return
 		}
 
+		// Re-check memory right before extraction; archives can decompress far
+		// larger than the downloaded zip.
+		if msg, bad := memoryPressureFailure(); bad {
+			logger.Write(cfg.LogFile, fmt.Sprintf("Low memory before installing %s", font.Name))
+			ch <- processEvent{index: i, state: itemFailed, status: msg, kind: statusMemory}
+			continue
+		}
+
 		// Termux can only activate one font file at a time, so let the user
 		// choose which .ttf/.otf from the archive should be applied.
 		entry := ""
 		status := "Extracting & installing..."
-		if files, err := installer.ListFontFiles(zipPath); err == nil && needsFontChoice(cfg, files) {
+		files, listErr := installer.ListFontFiles(zipPath)
+		if listErr == nil {
+			names := make([]string, len(files))
+			for idx := range files {
+				names[idx] = files[idx].Name
+			}
+			ch <- processEvent{
+				index:     i,
+				state:     itemActive,
+				status:    "Preparing font files...",
+				progress:  1.0,
+				fontFiles: names,
+			}
+		}
+
+		if listErr == nil && needsFontChoice(cfg, files) {
 			ch <- processEvent{
 				index:    i,
 				state:    itemActive,
@@ -231,10 +285,12 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 		})
 		if err != nil {
 			logger.Write(cfg.LogFile, fmt.Sprintf("Failed to install %s: %v", font.Name, err))
+			kind, msg := classifyFailure(err)
 			ch <- processEvent{
 				index:  i,
 				state:  itemFailed,
-				status: "Install failed",
+				status: msg,
+				kind:   kind,
 				errMsg: err.Error(),
 			}
 			continue
@@ -259,10 +315,45 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 }
 
 func (m *progressModel) addExtracted(name string) {
+	found := false
+	for i := range m.panel {
+		if m.panel[i].Name == name {
+			m.panel[i].Done = true
+			found = true
+			break
+		}
+	}
+	if !found {
+		if len(m.panel) >= maxExtractedLog {
+			m.panel = m.panel[len(m.panel)-maxExtractedLog+1:]
+		}
+		m.panel = append(m.panel, panelEntry{Name: name, Done: true})
+	}
+
 	m.extracted = append(m.extracted, name)
 	if len(m.extracted) > maxExtractedLog {
 		m.extracted = m.extracted[len(m.extracted)-maxExtractedLog:]
 	}
+}
+
+func (m *progressModel) setFontFiles(names []string) {
+	if len(names) > maxExtractedLog {
+		names = names[len(names)-maxExtractedLog:]
+	}
+	m.panel = make([]panelEntry, 0, len(names))
+	for _, name := range names {
+		m.panel = append(m.panel, panelEntry{Name: name})
+	}
+}
+
+func (m progressModel) doneCount() int {
+	done := 0
+	for _, entry := range m.panel {
+		if entry.Done {
+			done++
+		}
+	}
+	return done
 }
 
 func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
@@ -278,11 +369,21 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 			m.choiceCursor = recommendedIndex(ev.choice.files, ev.choice.recommended)
 			m.statusText = ev.status
 			m.progress = ev.progress
+			m.statusKind = statusKindFromStatus(ev.status)
+			m.glowActive = m.statusKind.animates()
 			return m, nil
 		}
 
+		if ev.fontFiles != nil {
+			m.setFontFiles(ev.fontFiles)
+		}
 		if ev.extracted != "" {
 			m.addExtracted(ev.extracted)
+		}
+
+		kind := ev.kind
+		if kind == statusInfo {
+			kind = statusKindFromStatus(ev.status)
 		}
 
 		if ev.index >= 0 && ev.index < len(m.states) {
@@ -290,20 +391,44 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 			m.states[ev.index] = ev.state
 			if ev.state == itemFailed {
 				m.errCount++
+				if kind == statusInfo {
+					kind = statusError
+				}
+				m.lastFailure = ev.status
+				m.lastFailureKind = kind
 			}
 		}
+
+		if kind != m.statusKind {
+			m.glowFrame = 0 // restart the animation phase on a state change
+		}
+		m.statusKind = kind
 		m.statusText = ev.status
 		m.progress = ev.progress
 
 		if ev.allDone {
 			m.finished = true
-			m.glowActive = false
-			return m, tea.Tick(1500*time.Millisecond, func(time.Time) tea.Msg {
+			if m.errCount > 0 && m.lastFailure != "" {
+				// Keep a clear reason visible instead of hiding it behind "Completed".
+				m.statusText = m.lastFailure
+				m.statusKind = m.lastFailureKind
+			}
+			animating := m.statusKind.animates()
+			m.glowActive = animating
+			delay := 2500 * time.Millisecond
+			if m.errCount > 0 {
+				delay = 4 * time.Second
+			}
+			finishCmd := tea.Tick(delay, func(time.Time) tea.Msg {
 				return finishProcessingMsg{}
 			})
+			if animating {
+				return m, tea.Batch(finishCmd, glowTick())
+			}
+			return m, finishCmd
 		}
 
-		wantGlow := isDownloadingStatus(ev.status)
+		wantGlow := kind.animates()
 		if wantGlow && !m.glowActive {
 			m.glowActive = true
 			return m, tea.Batch(waitForProcessEvent(m.ch), glowTick())
@@ -389,9 +514,9 @@ func recommendedIndex(files []installer.FontFile, entry string) int {
 	return 0
 }
 
-// extractWindow returns how many extracted file names fit in the scrolling panel.
+// extractWindow returns how many font files fit in the scrolling panel.
 func (m progressModel) extractWindow() int {
-	if len(m.extracted) == 0 || m.termHeight < 20 {
+	if len(m.panel) == 0 || m.termHeight < 20 {
 		return 0
 	}
 	limit := 3
@@ -401,8 +526,8 @@ func (m progressModel) extractWindow() int {
 	case m.termHeight >= 26:
 		limit = 4
 	}
-	if len(m.extracted) < limit {
-		return len(m.extracted)
+	if len(m.panel) < limit {
+		return len(m.panel)
 	}
 	return limit
 }
@@ -451,19 +576,31 @@ func (m progressModel) progressView() string {
 	))
 
 	statusMsg := m.statusText
-	statusStyle := StyleWarning
+	kind := m.statusKind
+	if kind == statusInfo {
+		kind = statusKindFromStatus(statusMsg)
+	}
+	statusStyle := statusStyleForKind(kind)
 	if m.finished {
 		if m.errCount > 0 {
-			statusMsg = fmt.Sprintf("Completed with %d error(s)", m.errCount)
+			if m.lastFailure != "" {
+				statusMsg = m.lastFailure
+				kind = m.lastFailureKind
+			} else {
+				statusMsg = fmt.Sprintf("Completed with %d error(s)", m.errCount)
+				kind = statusError
+			}
+			statusStyle = statusStyleForKind(kind)
 		} else {
 			statusMsg = "All fonts installed successfully!"
 			statusStyle = StyleSuccess
+			kind = statusInfo
 		}
 	}
 	statusLabel := ansi.Truncate(statusMsg, maxLineW-10, "…")
 	statusRendered := statusStyle.Render(statusLabel)
-	if m.glowActive && isDownloadingStatus(statusMsg) {
-		statusRendered = renderGlowText(statusLabel, m.glowFrame)
+	if m.glowActive && kind.animates() {
+		statusRendered = renderStatusText(kind, statusLabel, m.glowFrame)
 	}
 	b.WriteString(fmt.Sprintf("  %s  %s\n\n",
 		StyleDim.Render("Status :"),
@@ -557,23 +694,55 @@ func (m progressModel) progressView() string {
 	return b.String()
 }
 
-// renderExtractedBox renders the scrolling extracted-file feed in its own
-// container. New files are appended at the bottom, pushing older names upward.
+// renderExtractedBox renders the font-file feed in its own container. While an
+// archive is being processed, every .ttf/.otf it contains is listed (✓ once
+// extracted, · while pending) and the window follows the newest extracted file,
+// so longer archives visibly scroll from bottom to top.
 func (m progressModel) renderExtractedBox(lines, maxLineW int) string {
-	window := m.extracted
-	if len(window) > lines {
-		window = window[len(window)-lines:]
+	total := len(m.panel)
+	done := m.doneCount()
+
+	start := 0
+	if total > lines {
+		anchor := 0
+		for i := range m.panel {
+			if m.panel[i].Done {
+				anchor = i
+			}
+		}
+		start = anchor - lines + 1
+		if start < 0 {
+			start = 0
+		}
+		if start+lines > total {
+			start = total - lines
+		}
+	}
+	end := start + lines
+	if end > total {
+		end = total
 	}
 
-	title := StyleSuccess.Render(fmt.Sprintf("Extracted Font Files (%d)", len(m.extracted)))
+	titleText := fmt.Sprintf("Extracted Font Files (%d)", done)
+	titleStyle := StyleSuccess
+	if done < total {
+		titleText = fmt.Sprintf("Font Files · %d/%d extracted", done, total)
+		titleStyle = StyleAccent
+	}
+	title := titleStyle.Render(titleText)
+
 	nameWidth := maxLineW - 6
 	if nameWidth < 12 {
 		nameWidth = 12
 	}
 
-	body := make([]string, 0, len(window))
-	for _, name := range window {
-		body = append(body, StyleText.Render(ansi.Truncate(name, nameWidth, "…")))
+	body := make([]string, 0, end-start)
+	for _, entry := range m.panel[start:end] {
+		if entry.Done {
+			body = append(body, StyleSuccess.Render("✓ ")+StyleText.Render(ansi.Truncate(entry.Name, nameWidth, "…")))
+		} else {
+			body = append(body, StyleDim.Render("· ")+StyleDim.Render(ansi.Truncate(entry.Name, nameWidth, "…")))
+		}
 	}
 
 	content := title + "\n" + strings.Join(body, "\n")
