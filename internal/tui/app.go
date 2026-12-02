@@ -38,6 +38,18 @@ type onlineStatusMsg struct {
 	online bool
 }
 
+// activeFontMsg carries the result of background active-font detection.
+type activeFontMsg struct {
+	active map[string]bool
+}
+
+// detectActiveCmd runs active-cached-font matching off the UI thread.
+func detectActiveCmd(cfg platform.Config, cacheDir string, names []string) tea.Cmd {
+	return func() tea.Msg {
+		return activeFontMsg{active: installer.ActiveCachedZips(cfg, cacheDir, names)}
+	}
+}
+
 type onlineTickMsg struct{}
 
 type fontsFetchedMsg struct {
@@ -259,6 +271,12 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = screenInstallSelect
 		return m, m.fontList.Init()
 
+	case activeFontMsg:
+		if m.screen == screenSwitchSelect {
+			m.fontList.active = msg.active
+		}
+		return m, nil
+
 	case fontsConfirmedMsg:
 		if len(msg.fonts) == 0 {
 			m.screen = screenMenu
@@ -304,16 +322,19 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, scheduleBannerClear()
 			}
 			m.fontList = newFontListModel("Select a Cached Font to Activate", cached, false, m.width, m.height)
-			// Termux: mark the cached archive that matches the active font file.
+			m.screen = screenSwitchSelect
+
+			// Termux: mark the cached archive matching the active font file.
+			// Runs in the background so entering the screen never blocks on hashing.
+			cmds := []tea.Cmd{m.fontList.Init()}
 			if m.cfg.Platform == platform.Termux {
 				names := make([]string, 0, len(cached))
 				for _, f := range cached {
 					names = append(names, f.Name)
 				}
-				m.fontList.active = installer.ActiveCachedZips(m.cfg, m.cfg.CacheDir, names)
+				cmds = append(cmds, detectActiveCmd(m.cfg, m.cfg.CacheDir, names))
 			}
-			m.screen = screenSwitchSelect
-			return m, m.fontList.Init()
+			return m, tea.Batch(cmds...)
 
 		case ActionLogs:
 			m.logViewer = newLogViewerModel(m.cfg.LogFile, m.width, m.height)

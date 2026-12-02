@@ -61,3 +61,28 @@ func TestSwitchListMarksActiveTermuxFont(t *testing.T) {
 		t.Fatalf("no active marker in view:\n%s", view)
 	}
 }
+
+func TestActiveFontMsgAppliesAsyncResult(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Termux, CacheDir: t.TempDir()}
+	app := NewApp(cfg, "2.0.0")
+	app.screen = screenSwitchSelect
+	app.fontList = newFontListModel("Select a Cached Font to Activate",
+		[]github.FontAsset{{Name: "FiraCode.zip", IsCached: true}}, false, 80, 24)
+
+	mm, _ := app.Update(activeFontMsg{active: map[string]bool{"FiraCode.zip": true}})
+	app = mm.(AppModel)
+
+	if !app.fontList.active["FiraCode.zip"] {
+		t.Fatal("async active-font result was not applied")
+	}
+	if !strings.Contains(ansi.Strip(app.View()), "active") {
+		t.Fatalf("active marker not rendered:\n%s", app.View())
+	}
+
+	// A result arriving on another screen is ignored.
+	app.screen = screenMenu
+	mm, _ = app.Update(activeFontMsg{active: map[string]bool{"Other.zip": true}})
+	if mm.(AppModel).fontList.active["Other.zip"] {
+		t.Fatal("active result applied on wrong screen")
+	}
+}

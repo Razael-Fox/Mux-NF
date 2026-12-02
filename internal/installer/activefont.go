@@ -12,45 +12,26 @@ import (
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
 )
 
+// fontSig is a font file signature used for byte-for-byte matching.
+type fontSig struct {
+	size int64
+	hash string
+}
+
 // ActiveFontMatchesZip reports whether any .ttf/.otf inside zipPath is
 // byte-for-byte identical to one of activeFontPaths. This lets the UI mark a
 // cached archive as "active" without storing extra state: it compares the real
 // installed font with the real bytes inside the archive.
 //
 // Memory-safe: both files are streamed through a SHA-256 hash, never fully
-// loaded into RAM. Returns false on any read error, missing font, or empty file.
+// loaded into RAM. Cheap size checks run before any hashing. Returns false on
+// any read error, missing font, or empty file.
 func ActiveFontMatchesZip(zipPath string, activeFontPaths ...string) bool {
-	want := make(map[string]bool, len(activeFontPaths))
-	for _, p := range activeFontPaths {
-		if p == "" {
-			continue
-		}
-		sum, ok := hashFileStream(p)
-		if !ok || sum == emptySHA256 {
-			continue
-		}
-		want[sum] = true
-	}
-	if len(want) == 0 {
+	sigs := activeSignatures(activeFontPaths)
+	if len(sigs) == 0 {
 		return false
 	}
-
-	zr, err := zip.OpenReader(zipPath)
-	if err != nil {
-		return false
-	}
-	defer zr.Close()
-
-	for _, f := range fontEntries(zr.File) {
-		sum, ok := hashZipEntryStream(f)
-		if !ok || sum == emptySHA256 {
-			continue
-		}
-		if want[sum] {
-			return true
-		}
-	}
-	return false
+	return zipMatchesAny(zipPath, sigs)
 }
 
 // ActiveFontPaths returns the file(s) whose bytes represent the currently
@@ -83,7 +64,11 @@ func ActiveFontPaths(cfg platform.Config) []string {
 
 // ActiveCachedZips returns the names (base .zip names) of cached archives in
 // cacheDir that contain a font byte-identical to the currently applied font.
-// Termux only; returns nil otherwise.
+// Termux only; returns empty otherwise.
+//
+// The active font is read and hashed ONCE; size checks filter candidates before
+// any per-zip hashing, so this stays fast even with many cached archives. The
+// caller can run it in a background command to keep the UI responsive.
 func ActiveCachedZips(cfg platform.Config, cacheDir string, cachedZipNames []string) map[string]bool {
 	active := make(map[string]bool)
 	if cfg.Platform != platform.Termux {
@@ -93,16 +78,81 @@ func ActiveCachedZips(cfg platform.Config, cacheDir string, cachedZipNames []str
 	if len(paths) == 0 {
 		return active
 	}
+	sigs := activeSignatures(paths) // read + hash the active font(s) once
+	if len(sigs) == 0 {
+		return active
+	}
 	for _, name := range cachedZipNames {
 		if name == "" {
 			continue
 		}
-		zipPath := filepath.Join(cacheDir, name)
-		if ActiveFontMatchesZip(zipPath, paths...) {
+		if zipMatchesAny(filepath.Join(cacheDir, name), sigs) {
 			active[name] = true
 		}
 	}
 	return active
+}
+
+// activeSignatures reads each path once and returns non-empty signatures.
+func activeSignatures(paths []string) []fontSig {
+	sigs := make([]fontSig, 0, len(paths))
+	seen := make(map[string]bool)
+	for _, p := range paths {
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		sig, ok := signatureOfFile(p)
+		if !ok {
+			continue
+		}
+		sigs = append(sigs, sig)
+	}
+	return sigs
+}
+
+// zipMatchesAny returns true if any font inside the zip matches a signature.
+// Entries whose uncompressed size matches no signature are skipped WITHOUT
+// hashing; only size-equal candidates are streamed.
+func zipMatchesAny(zipPath string, sigs []fontSig) bool {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return false
+	}
+	defer zr.Close()
+
+	wantSizes := make(map[int64]bool, len(sigs))
+	wantHash := make(map[string]bool, len(sigs))
+	for _, s := range sigs {
+		wantSizes[s.size] = true
+		wantHash[s.hash] = true
+	}
+
+	for _, f := range fontEntries(zr.File) {
+		if !wantSizes[int64(f.UncompressedSize64)] {
+			continue // size differs -> cannot be byte-identical; skip hashing
+		}
+		sum, ok := hashZipEntryStream(f)
+		if !ok || sum == emptySHA256 {
+			continue
+		}
+		if wantHash[sum] {
+			return true
+		}
+	}
+	return false
+}
+
+func signatureOfFile(path string) (fontSig, bool) {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() || info.Size() == 0 {
+		return fontSig{}, false
+	}
+	sum, ok := hashFileStream(path)
+	if !ok || sum == emptySHA256 {
+		return fontSig{}, false
+	}
+	return fontSig{size: info.Size(), hash: sum}, true
 }
 
 // emptySHA256 is SHA-256 of empty input; never a real font.
