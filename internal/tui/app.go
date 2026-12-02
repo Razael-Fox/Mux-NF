@@ -16,6 +16,7 @@ import (
 
 	"github.com/Razael-Fox/Mux-NF/internal/config"
 	"github.com/Razael-Fox/Mux-NF/internal/github"
+	"github.com/Razael-Fox/Mux-NF/internal/installer"
 	"github.com/Razael-Fox/Mux-NF/internal/logger"
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
 )
@@ -303,6 +304,14 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, scheduleBannerClear()
 			}
 			m.fontList = newFontListModel("Select a Cached Font to Activate", cached, false, m.width, m.height)
+			// Termux: mark the cached archive that matches the active font file.
+			if m.cfg.Platform == platform.Termux {
+				names := make([]string, 0, len(cached))
+				for _, f := range cached {
+					names = append(names, f.Name)
+				}
+				m.fontList.active = installer.ActiveCachedZips(m.cfg, m.cfg.CacheDir, names)
+			}
 			m.screen = screenSwitchSelect
 			return m, m.fontList.Init()
 

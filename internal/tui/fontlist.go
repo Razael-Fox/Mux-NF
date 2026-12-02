@@ -24,11 +24,13 @@ type fontListModel struct {
 	filtered    []github.FontAsset
 	selected    map[string]bool
 	multiSelect bool
-	cursor      int
-	offset      int
-	windowSize  int
-	termWidth   int
-	search      textinput.Model
+	// active marks cached archives whose font is currently applied (Termux).
+	active     map[string]bool
+	cursor     int
+	offset     int
+	windowSize int
+	termWidth  int
+	search     textinput.Model
 }
 
 func newFontListModel(title string, fonts []github.FontAsset, multiSelect bool, termWidth, termHeight int) fontListModel {
@@ -294,13 +296,21 @@ func (m fontListModel) View() string {
 				cachedW = 11
 			}
 
-			availName := maxLineW - 2 - checkW - cachedW
+			// Termux: mark the archive matching the currently applied font.
+			activeTag := ""
+			activeW := 0
+			if m.active[font.Name] {
+				activeTag = StyleAccent.Render(" ★ active")
+				activeW = 9
+			}
+
+			availName := maxLineW - 2 - checkW - cachedW - activeW
 			if availName < 8 {
 				availName = 8
 			}
 			displayName := ansi.Truncate(font.Name, availName, "…")
 
-			b.WriteString(fmt.Sprintf("  %s%s%s%s\n", cursor, check, nameStyle.Render(displayName), cachedTag))
+			b.WriteString(fmt.Sprintf("  %s%s%s%s%s\n", cursor, check, nameStyle.Render(displayName), activeTag, cachedTag))
 		}
 		for i := len(visible); i < m.windowSize; i++ {
 			b.WriteString("\n")
