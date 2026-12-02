@@ -1,13 +1,52 @@
-# Mux-NF
+<p align="center">
+  <br>
+  <a href="https://github.com/Razael-Fox/Mux-NF"><img src="https://img.shields.io/github/v/release/Razael-Fox/Mux-NF?include_prereleases" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Razael-Fox/Mux-NF" alt="License"></a>
+  <a href="https://go.dev"><img src="https://img.shields.io/badge/go-1.27%2B-00ADD8" alt="Go"></a>
+  <a href="https://makeapullrequest.com"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome"></a>
+  <br>
+  <a href="#install"><img src="https://img.shields.io/badge/os-termux-yellow" alt="Termux"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/os-linux-brightgreen" alt="Linux"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/os-macos-brightgreen" alt="macOS"></a>
+</p>
 
-<div align="center">
-  <br/>
-  <p><strong>A Blazing-Fast Interactive CLI Nerd Font Manager for Termux, macOS, and Linux — written in Go.</strong></p>
-</div>
+<h1 align="center">Mux-NF</h1>
 
-## Overview
+<h3 align="center">
+A Blazing-Fast Interactive CLI Nerd Font Manager for Termux, macOS, and Linux — written in Go.
+</h3>
 
-Mux-NF v2.0.0 is a memory-safe, single-binary Nerd Font manager built with **Go** and the **Charmbracelet** TUI ecosystem (`bubbletea`, `bubbles`, and `lipgloss`). Wrapped in a Tokyo Night aesthetic, it starts in tens of milliseconds even on Termux, keeps a small memory footprint, and needs no Node.js runtime or `node_modules`.
+<p align="center">
+  <strong>Mux-NF v2.0.0</strong> is a memory-safe, single-binary Nerd Font manager built with
+  <a href="https://go.dev">Go</a> and the <a href="https://charm.sh">Charmbracelet</a> TUI ecosystem
+  (<code>bubbletea</code>, <code>bubbles</code>, <code>lipgloss</code>).
+  Wrapped in a Tokyo Night aesthetic, it starts in tens of milliseconds even on Termux,
+  keeps a small memory footprint, and needs no Node.js runtime or <code>node_modules</code>.
+</p>
+
+## Table of Contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Install](#install)
+  - [One-line Installer](#one-line-installer)
+  - [Fallback](#fallback)
+  - [Build from Source](#build-from-source)
+  - [Cross-Compilation](#cross-compilation)
+- [Uninstall](#uninstall)
+- [Usage](#usage)
+  - [Interactive Mode](#interactive-mode)
+  - [Navigation](#navigation)
+  - [Headless CLI Mode](#headless-cli-mode)
+  - [Termux: Choosing the Active Font File](#termux-choosing-the-active-font-file)
+  - [Authentication](#authentication)
+  - [Paths](#paths)
+- [Automated Multi-OS Releases](#automated-multi-os-releases)
+- [Development](#development)
+- [Tech Stack](#tech-stack)
+- [Troubleshooting](#troubleshooting)
+- [License](#license)
+- [Credits](#credits)
 
 ## Features
 
@@ -17,6 +56,7 @@ Mux-NF v2.0.0 is a memory-safe, single-binary Nerd Font manager built with **Go*
   - Header with version, platform (`Termux` / `macOS` / `Linux`), user label, and live online/offline status.
   - Searchable multi-select font list with virtual scrolling and cached indicators (`(cached) ✓`).
   - Install new fonts or instantly switch the active font from the local cache.
+  - **Dynamic navigation:** a shared handler returns `Esc`/cancel to the screen you came from, not always the main menu.
   - **(Termux only)** When an archive contains several `.ttf`/`.otf` faces, pick exactly which file to apply as the active Termux font; the recommended regular face is preselected.
   - Live download/installation progress, with a separate scrollable panel that streams the extracted font files (newest at the bottom). The `Downloading...` status uses a left-to-right glowing sweep with a fading trail, and shares the same animated treatment with distinct states: **Offline** (amber reverse sweep), **Disk full** (red alarm blink with space needed vs. free), **Low memory** (magenta pulse with a clear reason), and **Error** (fast red sweep, always with an understandable reason). Failures keep the real cause visible instead of hiding it behind a generic "failed".
   - Scrollable, colorized activity log viewer.
@@ -28,14 +68,14 @@ Mux-NF v2.0.0 is a memory-safe, single-binary Nerd Font manager built with **Go*
 
 - **Go 1.27 or newer** (only needed to build; the installer compiles from source).
 - **git** (used by the installer).
-- **C toolchain / cgo** when building on Termux — required for DNS (see below).
+- **C toolchain / cgo** when building on Termux — required for DNS (see [Troubleshooting](#troubleshooting)).
 - A terminal with 256-color support for the TUI.
 
-## Installation
+## Install
 
 ### One-line Installer
 
-```bash
+```sh
 curl -fsSL https://mux-nf.razael-fox.my.id/install | bash
 ```
 
@@ -44,13 +84,30 @@ The installer clones the repository, compiles the Go binary, and installs it to:
 - **Termux:** `$PREFIX/bin/mux-nf` (installs Go and Git automatically via `pkg`/`pacman` if missing).
 - **Linux/macOS:** `/usr/local/bin/mux-nf` if writable, otherwise `~/.local/bin/mux-nf`. Go and Git must already be installed.
 
-> **Fallback:** Install directly from GitHub:
-> ```bash
-> curl -fsSL https://raw.githubusercontent.com/Razael-Fox/Mux-NF/main/install.sh | bash
-> ```
+<details>
+<summary><b>Termux (Android)</b></summary>
+
+On Termux, keep cgo enabled (the default). Do **not** build with `CGO_ENABLED=0`: Android has no `/etc/resolv.conf`, so Go's pure-Go DNS resolver fails and the app reports "offline" even with working Wi-Fi. Building on Termux requires the C toolchain:
+
+```sh
+pkg install clang
+```
+
+The prebuilt CI artifact `mux-nf-termux-android-arm64` is built **with** cgo + the Android NDK.
+
+</details>
+
+### Fallback
+
+Install directly from GitHub:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Razael-Fox/Mux-NF/main/install.sh | bash
+```
 
 > **Note:** Until the Go rewrite is merged into `main`, build it from the `go-version` branch:
-> ```bash
+>
+> ```sh
 > git clone -b go-version https://github.com/Razael-Fox/Mux-NF.git
 > cd Mux-NF
 > go build -trimpath -ldflags="-s -w" -o mux-nf .
@@ -59,7 +116,7 @@ The installer clones the repository, compiles the Go binary, and installs it to:
 
 ### Build from Source
 
-```bash
+```sh
 git clone https://github.com/Razael-Fox/Mux-NF.git
 cd Mux-NF
 go build -trimpath -ldflags="-s -w" -o mux-nf .
@@ -67,34 +124,31 @@ go build -trimpath -ldflags="-s -w" -o mux-nf .
 
 Move the binary somewhere on your `PATH` (for example `~/bin` or `$PREFIX/bin` on Termux).
 
-> **Termux/Android:** keep cgo enabled (the default). Do **not** build with `CGO_ENABLED=0`: Android has no `/etc/resolv.conf`, so Go's pure-Go DNS resolver fails and the app reports "offline" even with working Wi-Fi. Building on Termux requires the C toolchain (`pkg install clang`).
-
 ### Cross-Compilation
 
 The project builds without cgo, so `CGO_ENABLED=0` produces static binaries for desktop targets:
 
-```bash
-CGO_ENABLED=0 GOOS=linux  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-linux-arm64 .
-CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-linux-amd64 .
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-darwin-arm64 .
-CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-darwin-amd64 .
+```sh
+CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-linux-arm64 .
+CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-linux-amd64 .
+CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-darwin-arm64 .
+CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/mux-nf-darwin-amd64 .
 ```
 
 On Termux, build natively with cgo enabled (the default) instead of cross-compiling.
 
-### Automated multi-OS releases (GitHub Actions)
+## Uninstall
 
-`.github/workflows/release.yml` triggers on **any commit push** (and **Run workflow**):
+<details>
 
-- **Version number is `VERSION`** (repo root, semver `X.Y.Z`), set **manually** per change; the workflow validates it and stamps `main.Version`. It is **not** auto-created/bumped.
-- **Pushes to `main`** → stable **release**: `vMAJOR.MINOR.PATCH` from `VERSION`, marked *latest*, not pre-release.
-- **Pushes to any non-`main` branch** → **pre-release / beta**: `vX.Y.Z-beta.<sha>` (number from `VERSION`), marked *pre-release*, not *latest*.
-- **Changelog** auto-generated from commits since the last stable tag: each commit message linked to its commit hash.
-- **Multi-OS, no cgo** (`CGO_ENABLED=0`, static, `-X main.Version=...`): **linux** amd64/arm64, **darwin** amd64/arm64, **windows** amd64/arm64.
-- **Dedicated Termux/Android target built WITH cgo** (`CGO_ENABLED=1`, `GOOS=android GOARCH=arm64`, Android NDK clang) as `mux-nf-termux-android-arm64`, because Android lacks `/etc/resolv.conf`. This cannot be produced with `CGO_ENABLED=0`.
-- Creates the git tag + GitHub Release and attaches all binaries.
+- Remove the binary:
+  - **Termux:** `rm "$PREFIX/bin/mux-nf"`
+  - **Linux/macOS:** `sudo rm /usr/local/bin/mux-nf` (or `rm ~/.local/bin/mux-nf`)
+- Optionally remove caches and config:
+  - Download cache: `~/.termux/fonts_cache` (Termux) or `~/.cache/mux-nf` (macOS/Linux)
+  - Logs & profile: `~/.mux-nf` (Termux) or `~/.config/mux-nf` (macOS/Linux)
 
-> **Caveats:** **main must contain the Go rewrite** for the build to succeed (`main` currently still holds the old TypeScript version on this remote). Windows output compiles but isn't a supported runtime target. The Termux artifact needs the NDK download to succeed and is produced by CI; locally you still build Termux natively with `pkg install clang`.
+</details>
 
 ## Usage
 
@@ -102,15 +156,21 @@ On Termux, build natively with cgo enabled (the default) instead of cross-compil
 
 Run `mux-nf` without arguments to open the TUI menu:
 
-```bash
+```sh
 mux-nf
 ```
 
-Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Clear Cache**, and **Exit**. In the menu use `↑`/`↓` (or `j`/`k`) and `Enter`. In the font list, typing goes straight into the search box; use `↑`/`↓`, `PgUp`/`PgDn`, `Space` to toggle a selection, `Enter` to confirm, and `Esc` to go back. `Ctrl+C` quits.
+Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Clear Cache**, and **Exit**.
+
+### Navigation
+
+In the menu use `↑`/`↓` (or `j`/`k`) and `Enter`. In the font list, typing goes straight into the search box; use `↑`/`↓`, `PgUp`/`PgDn`, `Space` to toggle a selection, `Enter` to confirm, and `Esc` to go back.
+
+**Back/cancel is dynamic.** `Esc` cancels the current action and returns to the screen you opened it from (e.g. cancelling a download returns to font selection, not always the main menu); the same rule applies on every page. `Ctrl+C` quits.
 
 ### Headless CLI Mode
 
-```bash
+```sh
 mux-nf --install FiraCode
 mux-nf --font "FiraCode,JetBrainsMono"
 mux-nf FiraCode Meslo JetBrainsMono
@@ -126,7 +186,9 @@ Font names are matched case-insensitively: exact name first, then `.zip` suffix,
 | `-v, --version` | Print version and exit |
 | `-h, --help` | Display help and exit |
 
-Both `--install=<list>` and `--font=<list>` forms are accepted. Bare arguments are treated as font names. Exit codes: `0` success, `1` runtime failure, `2` invalid arguments.
+Both `--install=<list>` and `--font=<list>` forms are accepted. Bare arguments are treated as font names.
+
+**Exit codes:** `0` success, `1` runtime failure, `2` invalid arguments.
 
 ### Termux: Choosing the Active Font File
 
@@ -140,7 +202,7 @@ This picker never appears on macOS or Linux, where every font file in the archiv
 
 During extraction, the extracted `.ttf`/`.otf` files stream into a dedicated bordered panel that scrolls upward as new files are processed, so it never overlaps the progress or queue UI.
 
-### Authentication (optional but recommended)
+### Authentication
 
 GitHub limits unauthenticated API requests to 60 per hour per IP — shared or mobile networks can hit this quickly. Mux-NF handles that automatically (release page, then cached fonts), but a token avoids the limit entirely. Resolution order:
 
@@ -148,7 +210,7 @@ GitHub limits unauthenticated API requests to 60 per hour per IP — shared or m
 2. `GH_TOKEN`
 3. `gh auth token` — automatic if the GitHub CLI is installed and logged in
 
-```bash
+```sh
 gh auth login
 # or
 export GITHUB_TOKEN=ghp_xxxxxxxxxxxx
@@ -167,9 +229,23 @@ The token is looked up once per run. It is only used for GitHub API requests and
 
 On Termux, installing a font replaces `~/.termux/font.ttf` and runs `termux-reload-settings` automatically. On Linux, `fc-cache -f` is refreshed after installation.
 
+## Automated Multi-OS Releases
+
+`.github/workflows/release.yml` triggers on **any commit push** (and **Run workflow**):
+
+- **Version number is `VERSION`** (repo root, semver `X.Y.Z`), set **manually** per change; the workflow validates it and stamps `main.Version`. It is **not** auto-created/bumped.
+- **Pushes to `main`** → stable **release**: `vMAJOR.MINOR.PATCH` from `VERSION`, marked *latest*, not pre-release.
+- **Pushes to any non-`main` branch** → **pre-release / beta**: `vX.Y.Z-beta.<sha>`, marked *pre-release*, not *latest*.
+- **Changelog** auto-generated from commits since the last stable tag: each commit message linked to its commit hash.
+- **Multi-OS, no cgo** (`CGO_ENABLED=0`, static, `-X main.Version=...`): **linux** amd64/arm64, **darwin** amd64/arm64, **windows** amd64/arm64.
+- **Dedicated Termux/Android target built WITH cgo** (`CGO_ENABLED=1`, `GOOS=android GOARCH=arm64`, Android NDK clang) as `mux-nf-termux-android-arm64`, because Android lacks `/etc/resolv.conf`. This cannot be produced with `CGO_ENABLED=0`.
+- Creates the git tag + GitHub Release and attaches all binaries.
+
+> **Caveats:** **main must contain the Go rewrite** for the build to succeed (`main` currently still holds the old TypeScript version on this remote). Windows output compiles but isn't a supported runtime target. The Termux artifact needs the NDK download to succeed and is produced by CI; locally you still build Termux natively with `pkg install clang`.
+
 ## Development
 
-```bash
+```sh
 go test ./...
 go vet ./...
 go build -o mux-nf .
@@ -179,26 +255,32 @@ The GitHub client has unit tests that do not touch the network. A live check can
 
 ## Tech Stack
 
-- [Go](https://go.dev/) — `net/http`, `archive/zip`, `os/exec`
+- [Go](https://go.dev) — `net/http`, `archive/zip`, `os/exec`
 - [Bubbletea](https://github.com/charmbracelet/bubbletea) — TUI framework
 - [Bubbles](https://github.com/charmbracelet/bubbles) — `textinput`, `spinner`, `viewport`
 - [Lipgloss](https://github.com/charmbracelet/lipgloss) — Tokyo Night styling
 
 ## Troubleshooting
 
-### The header shows "offline" but Wi-Fi works
+<details>
+<summary><b>The header shows "offline" but Wi-Fi works</b></summary>
 
 On Termux this usually means the binary was built with `CGO_ENABLED=0`. Android has no `/etc/resolv.conf`, so Go's pure-Go resolver cannot resolve `api.github.com`. Rebuild with cgo enabled (the default):
 
-```bash
+```sh
 go build -trimpath -ldflags="-s -w" -o mux-nf .
 ```
 
 Confirm your network separately with `curl -I https://api.github.com`.
 
-### GitHub API returns 403
+</details>
+
+<details>
+<summary><b>GitHub API returns 403</b></summary>
 
 The unauthenticated quota (60 requests/hour per IP) is exhausted. Mux-NF falls back automatically; to restore the higher limit, run `gh auth login` or set `GITHUB_TOKEN`.
+
+</details>
 
 ## License
 
