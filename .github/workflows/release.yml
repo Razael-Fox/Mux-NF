@@ -1,12 +1,17 @@
 name: Release
 
-# Build Mux-NF for every supported OS/arch WITHOUT cgo, tag a new semver
-# version, and publish a GitHub Release whose changelog is auto-generated from
-# commit messages with links to the commit hashes.
+# Build Mux-NF for every supported OS/arch and publish a release.
+#
+# - Pushes to `main`      -> stable RELEASE (vX.Y.Z, marked "latest").
+# - Pushes to any other   -> PRE-RELEASE / beta (vX.Y.Z-beta.<sha>, not "latest").
+#   branch
+# - `workflow_dispatch`   -> classified by the ref it is run on.
+#
+# Multi-OS targets are built WITHOUT cgo (CGO_ENABLED=0, static). Termux/
+# Android has its own dedicated target built WITH cgo (CGO_ENABLED=1, NDK),
+# because Android has no /etc/resolv.conf and needs a real C toolchain.
 on:
   push:
-    branches:
-      - go-version
   workflow_dispatch:
 
 permissions:
@@ -22,23 +27,37 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
+      app_version: ${{ steps.ver.outputs.app_version }}
       prev_tag: ${{ steps.ver.outputs.prev_tag }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+      make_latest: ${{ steps.ver.outputs.make_latest }}
     steps:
       - name: Checkout (full history + tags)
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Compute next version
+      - name: Compute version + release type
         id: ver
         shell: bash
         run: |
           set -euo pipefail
 
-          # Highest existing vX.Y.Z tag, if any.
-          prev_tag="$(git tag --list 'v*' --sort=-v:refname | head -n1 || true)"
-          echo "prev_tag=${prev_tag}"
-          echo "prev_tag=${prev_tag}" >> "${GITHUB_OUTPUT}"
+          ref_name="${GITHUB_REF_NAME:-}"
+          sha="${GITHUB_SHA:0:7}"
+
+          # main -> stable release; anything else -> pre-release/beta.
+          if [ "${ref_name}" = "main" ]; then
+            prerelease="false"
+            make_latest="true"
+          else
+            prerelease="true"
+            make_latest="false"
+          fi
+
+          # Latest STABLE tag only: vX.Y.Z with no pre-release suffix.
+          prev_tag="$(git tag --list 'v*' --sort=-v:refname \
+                        | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)"
 
           if [ -n "${prev_tag}" ]; then
             base="${prev_tag#v}"
@@ -52,14 +71,31 @@ jobs:
           major="${major:-0}"; minor="${minor:-0}"
           patch="${patch%%[^0-9]*}"; patch="${patch:-0}"
 
-          if [ -n "${prev_tag}" ]; then
-            # Bump patch over the last released tag.
-            patch=$(( patch + 1 ))
+          if [ "${prerelease}" = "false" ]; then
+            # Stable main release: bump patch over the last stable tag.
+            if [ -n "${prev_tag}" ]; then patch=$(( patch + 1 )); fi
+            app_version="${major}.${minor}.${patch}"
+            version="v${app_version}"
+          else
+            # Pre-release/beta: same base, unique beta suffix.
+            app_version="${major}.${minor}.${patch}"
+            version="v${app_version}-beta.${sha}"
           fi
 
-          version="v${major}.${minor}.${patch}"
-          echo "version=${version}"
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "ref=${ref_name}"
+            echo "sha=${sha}"
+            echo "prev_tag=${prev_tag}"
+            echo "prerelease=${prerelease}"
+            echo "make_latest=${make_latest}"
+            echo "app_version=${app_version}"
+            echo "version=${version}"
+          } >> "${GITHUB_OUTPUT}"
+
+          echo "ref=${ref_name} sha=${sha}"
+          echo "prev_tag=${prev_tag:-<none>}"
+          echo "prerelease=${prerelease} make_latest=${make_latest}"
+          echo "version=${version} (app_version=${app_version})"
 
       - name: Generate changelog (commit messages + commit-hash links)
         shell: bash
@@ -78,9 +114,12 @@ jobs:
             since="full history"
           fi
 
+          kind="release"
+          [ "${{ steps.ver.outputs.prerelease }}" = "true" ] && kind="pre-release (beta)"
+
           out="changelog.md"
           {
-            echo "## ${version}"
+            echo "## ${version} — ${kind}"
             echo
             echo "_Changelog auto-generated ${since} (${GITHUB_SHA:0:7})._"
             echo
@@ -143,12 +182,9 @@ jobs:
           ext=""
           if [ "${{ matrix.os }}" = "windows" ]; then ext=".exe"; fi
           mkdir -p dist
-          app_version="${{ needs.prepare.outputs.version }}"
-          app_version="${app_version#v}" # main.Version is bare; UI/CLI adds "v".
           go build -trimpath \
-            -ldflags="-s -w -X main.Version=${app_version}" \
+            -ldflags="-s -w -X main.Version=${{ needs.prepare.outputs.app_version }}" \
             -o "dist/${name}${ext}" .
-          # Prove it's a static, non-cgo binary.
           if command -v file >/dev/null 2>&1; then file "dist/${name}${ext}"; fi
 
       - name: Upload artifact
@@ -159,9 +195,69 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Dedicated Termux/Android target built WITH cgo. Android has no
+  # /etc/resolv.conf, so Go's pure-Go DNS resolver fails; cgo + the Android
+  # NDK clang toolchain produces a binary that resolves DNS on device.
+  # This cannot be produced with CGO_ENABLED=0 cross-compilation.
+  termux:
+    name: Build Termux (android-arm64, cgo)
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_API: "24"
+      ANDROID_NDK_VERSION: "r26d"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk="android-ndk-${ANDROID_NDK_VERSION}"
+          url="https://dl.google.com/android/repository/${ndk}-linux.zip"
+          curl -fsSL -o /tmp/ndk.zip "${url}"
+          rm -rf /tmp/${ndk}
+          unzip -q /tmp/ndk.zip -d /tmp
+          echo "ANDROID_NDK_HOME=/tmp/${ndk}" >> "${GITHUB_ENV}"
+          test -x "/tmp/${ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android${ANDROID_API}-clang"
+
+      - name: Build Termux (GOOS=android GOARCH=arm64 CGO_ENABLED=1)
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64"
+          name="mux-nf-termux-android-arm64"
+          mkdir -p dist
+          env \
+            CGO_ENABLED=1 \
+            GOOS=android \
+            GOARCH=arm64 \
+            CC="${toolchain}/bin/aarch64-linux-android${ANDROID_API}-clang" \
+            CXX="${toolchain}/bin/aarch64-linux-android${ANDROID_API}-clang++" \
+            AR="${toolchain}/bin/llvm-ar" \
+            go build -trimpath \
+              -ldflags="-s -w -X main.Version=${{ needs.prepare.outputs.app_version }}" \
+              -o "dist/${name}" .
+          if command -v file >/dev/null 2>&1; then file "dist/${name}"; fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mux-nf-termux-android-arm64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
   release:
-    name: Create release
-    needs: [prepare, build]
+    name: Create GitHub Release
+    needs: [prepare, build, termux]
     runs-on: ubuntu-latest
     steps:
       - name: Download build artifacts
@@ -187,6 +283,6 @@ jobs:
           name: Mux-NF ${{ needs.prepare.outputs.version }}
           body_path: changelog.md
           draft: false
-          prerelease: false
-          make_latest: true
+          prerelease: ${{ needs.prepare.outputs.prerelease }}
+          make_latest: ${{ needs.prepare.outputs.make_latest }}
           files: dist/*

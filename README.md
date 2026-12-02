@@ -84,15 +84,16 @@ On Termux, build natively with cgo enabled (the default) instead of cross-compil
 
 ### Automated multi-OS releases (GitHub Actions)
 
-`.github/workflows/release.yml` runs on every push to `go-version` (and via **Run workflow**). It:
+`.github/workflows/release.yml` triggers on **any commit push** (and **Run workflow**):
 
-- builds **static, no-cgo** binaries (`CGO_ENABLED=0`) for **linux** amd64/arm64, **darwin** amd64/arm64, **windows** amd64/arm64,
-- stamps `main.Version` with the new version (`go build -ldflags="-X main.Version=..."`),
-- computes the next **semver** tag (`vMAJOR.MINOR.PATCH`, patch bump from the latest `v*` tag, otherwise `VERSION`),
-- creates the git tag and a **GitHub Release**, with an **auto-generated changelog** listing each commit message linked to its commit hash,
-- attaches all binaries to the release.
+- **Pushes to `main`** → stable **release**: `vMAJOR.MINOR.PATCH` (patch bump from the latest *stable* `v*` tag, otherwise `VERSION`), marked *latest*, not pre-release.
+- **Pushes to any non-`main` branch** → **pre-release / beta**: `vX.Y.Z-beta.<sha>`, marked *pre-release*, not *latest*.
+- **Changelog** auto-generated from commits since the last stable tag: each commit message linked to its commit hash.
+- **Multi-OS, no cgo** (`CGO_ENABLED=0`, static, `-X main.Version=...`): **linux** amd64/arm64, **darwin** amd64/arm64, **windows** amd64/arm64.
+- **Dedicated Termux/Android target built WITH cgo** (`CGO_ENABLED=1`, `GOOS=android GOARCH=arm64`, Android NDK clang) as `mux-nf-termux-android-arm64`, because Android lacks `/etc/resolv.conf`. This cannot be produced with `CGO_ENABLED=0`.
+- Creates the git tag + GitHub Release and attaches all binaries.
 
-> **Caveat:** these no-cgo artifacts are what the workflow produces, but this project's own runtime note still stands — **Termux/Android needs a cgo build** (`CGO_ENABLED=1`, `pkg install clang`) because Android lacks `/etc/resolv.conf`. Use this no-CGO workflow for desktop Linux/macOS (and Windows-compilable output), and keep building Termux locally/natively with cgo.
+> **Caveats:** **main must contain the Go rewrite** for the build to succeed (`main` currently still holds the old TypeScript version on this remote). Windows output compiles but isn't a supported runtime target. The Termux artifact needs the NDK download to succeed and is produced by CI; locally you still build Termux natively with `pkg install clang`.
 
 ## Usage
 
