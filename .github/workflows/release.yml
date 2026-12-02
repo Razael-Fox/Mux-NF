@@ -281,6 +281,8 @@ jobs:
         with:
           tag_name: ${{ needs.prepare.outputs.version }}
           name: Mux-NF ${{ needs.prepare.outputs.version }}
+          # Tag the commit that was actually built, not the default branch.
+          target_commitish: ${{ github.sha }}
           body_path: changelog.md
           draft: false
           prerelease: ${{ needs.prepare.outputs.prerelease }}
