@@ -88,7 +88,7 @@ func (m logViewerModel) Update(msg tea.Msg) (logViewerModel, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "q", "esc":
-			return m, func() tea.Msg { return backToMenuMsg{} }
+			return m, func() tea.Msg { return backMsg{} }
 		case "c":
 			_ = logger.Clear(m.logFile)
 			m.reload()

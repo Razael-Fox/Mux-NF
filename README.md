@@ -134,7 +134,7 @@ Termux can only activate a single font at a time (`~/.termux/font.ttf`). When yo
 
 - The regular face is preselected and marked `(recommended)`.
 - Use `↑`/`↓` (or `j`/`k`), `PgUp`/`PgDn`, then `Enter` to apply the highlighted file.
-- `Esc` cancels the installation and returns to the menu.
+- `Esc` cancels the installation and returns to the previous screen (e.g. font selection), not necessarily the main menu.
 
 This picker never appears on macOS or Linux, where every font file in the archive is installed. Without an interactive terminal (headless `--install`), Mux-NF still applies the recommended regular face automatically.
 

@@ -452,7 +452,7 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 		}
 		if msg.String() == "esc" {
 			m.stop()
-			return m, func() tea.Msg { return backToMenuMsg{} }
+			return m, func() tea.Msg { return backMsg{} }
 		}
 	}
 	return m, nil
@@ -464,7 +464,7 @@ func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) 
 	case "esc":
 		m.stop()
 		m.choosing = false
-		return m, func() tea.Msg { return backToMenuMsg{} }
+		return m, func() tea.Msg { return backMsg{} }
 	case "up", "k":
 		if n > 0 {
 			m.choiceCursor = (m.choiceCursor - 1 + n) % n

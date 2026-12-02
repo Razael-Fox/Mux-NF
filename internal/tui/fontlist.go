@@ -16,8 +16,6 @@ type fontsConfirmedMsg struct {
 	fonts []github.FontAsset
 }
 
-type backToMenuMsg struct{}
-
 type fontListModel struct {
 	title       string
 	allFonts    []github.FontAsset
@@ -133,7 +131,7 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "esc":
-			return m, func() tea.Msg { return backToMenuMsg{} }
+			return m, func() tea.Msg { return backMsg{} }
 
 		case "up":
 			n := len(m.filtered)

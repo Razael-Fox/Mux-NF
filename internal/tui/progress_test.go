@@ -202,8 +202,8 @@ func TestProgressChoiceEscapeCancels(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("expected cancel command")
 	}
-	if _, ok := cmd().(backToMenuMsg); !ok {
-		t.Fatalf("expected backToMenuMsg, got %#v", cmd())
+	if _, ok := cmd().(backMsg); !ok {
+		t.Fatalf("expected backMsg, got %#v", cmd())
 	}
 }
 

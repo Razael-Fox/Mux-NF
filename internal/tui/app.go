@@ -78,6 +78,10 @@ type AppModel struct {
 	statusBanner string
 	errorBanner  string
 
+	// history is the dynamic screen-navigation stack used for back/cancel
+	// handling; see navigation.go.
+	history []screen
+
 	menu       menuModel
 	spinner    spinner.Model
 	fontList   fontListModel
@@ -244,18 +248,25 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.errorBanner = ""
 		return m, nil
 
-	case backToMenuMsg:
-		m.screen = screenMenu
+	case backMsg:
+		// Dynamic back handling: return to the screen that opened the current
+		// one (e.g. font selection), not always the main menu.
+		m.goBack()
 		return m, nil
 
 	case finishProcessingMsg:
-		m.screen = screenMenu
+		// Only honor process completion while actually processing; a late
+		// completion signal after cancelling must not hijack navigation.
+		if m.screen != screenProcessing {
+			return m, nil
+		}
+		m.goHome()
 		return m, nil
 
 	case fontsFetchedMsg:
 		if msg.err != nil {
 			m.errorBanner = msg.err.Error()
-			m.screen = screenMenu
+			m.goBack()
 			return m, scheduleBannerClear()
 		}
 		m.onlineKnown = true
@@ -268,7 +279,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			title = "[Offline Mode] Select Fonts to Install"
 		}
 		m.fontList = newFontListModel(title, m.fetchFonts, true, m.width, m.height)
-		m.screen = screenInstallSelect
+		m.navigateTo(screenInstallSelect)
 		return m, m.fontList.Init()
 
 	case activeFontMsg:
@@ -279,19 +290,19 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case fontsConfirmedMsg:
 		if len(msg.fonts) == 0 {
-			m.screen = screenMenu
+			m.goBack()
 			return m, nil
 		}
 		m.progress = newProgressModel(m.cfg, msg.fonts, m.width, m.height)
-		m.screen = screenProcessing
+		m.navigateTo(screenProcessing)
 		return m, m.progress.start()
 
 	case confirmResultMsg:
 		if !msg.confirmed {
-			m.screen = screenMenu
+			m.goBack()
 			return m, nil
 		}
-		m.screen = screenClearing
+		m.navigateTo(screenClearing)
 		return m, tea.Batch(m.spinner.Tick, clearCacheCmd(m.cfg.CacheDir, m.cfg.LogFile))
 
 	case cacheClearedMsg:
@@ -300,7 +311,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.statusBanner = "Cache cleared successfully!"
 		}
-		m.screen = screenMenu
+		m.goHome()
 		return m, scheduleBannerClear()
 
 	case menuSelectedMsg:
@@ -308,7 +319,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.errorBanner = ""
 		switch msg.action {
 		case ActionInstall:
-			m.screen = screenFetching
+			m.navigateTo(screenFetching)
 			return m, tea.Batch(m.spinner.Tick, fetchFontsCmd(m.cfg.CacheDir))
 
 		case ActionSwitch:
@@ -322,7 +333,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, scheduleBannerClear()
 			}
 			m.fontList = newFontListModel("Select a Cached Font to Activate", cached, false, m.width, m.height)
-			m.screen = screenSwitchSelect
+			m.navigateTo(screenSwitchSelect)
 
 			// Termux: mark the cached archive matching the active font file.
 			// Runs in the background so entering the screen never blocks on hashing.
@@ -338,7 +349,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case ActionLogs:
 			m.logViewer = newLogViewerModel(m.cfg.LogFile, m.width, m.height)
-			m.screen = screenLogs
+			m.navigateTo(screenLogs)
 			return m, nil
 
 		case ActionBackup:
@@ -376,12 +387,12 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			logger.Write(m.cfg.LogFile, fmt.Sprintf("Started restore of %d fonts from profile.", len(toRestore)))
 			m.progress = newProgressModel(m.cfg, toRestore, m.width, m.height)
-			m.screen = screenProcessing
+			m.navigateTo(screenProcessing)
 			return m, m.progress.start()
 
 		case ActionClear:
 			m.confirm = newConfirmModel("Are you sure you want to clear the font cache?", m.width)
-			m.screen = screenClearConfirm
+			m.navigateTo(screenClearConfirm)
 			return m, nil
 
 		case ActionExit:
