@@ -86,8 +86,9 @@ On Termux, build natively with cgo enabled (the default) instead of cross-compil
 
 `.github/workflows/release.yml` triggers on **any commit push** (and **Run workflow**):
 
-- **Pushes to `main`** → stable **release**: `vMAJOR.MINOR.PATCH` (patch bump from the latest *stable* `v*` tag, otherwise `VERSION`), marked *latest*, not pre-release.
-- **Pushes to any non-`main` branch** → **pre-release / beta**: `vX.Y.Z-beta.<sha>`, marked *pre-release*, not *latest*.
+- **Version number is `VERSION`** (repo root, semver `X.Y.Z`), set **manually** per change; the workflow validates it and stamps `main.Version`. It is **not** auto-created/bumped.
+- **Pushes to `main`** → stable **release**: `vMAJOR.MINOR.PATCH` from `VERSION`, marked *latest*, not pre-release.
+- **Pushes to any non-`main` branch** → **pre-release / beta**: `vX.Y.Z-beta.<sha>` (number from `VERSION`), marked *pre-release*, not *latest*.
 - **Changelog** auto-generated from commits since the last stable tag: each commit message linked to its commit hash.
 - **Multi-OS, no cgo** (`CGO_ENABLED=0`, static, `-X main.Version=...`): **linux** amd64/arm64, **darwin** amd64/arm64, **windows** amd64/arm64.
 - **Dedicated Termux/Android target built WITH cgo** (`CGO_ENABLED=1`, `GOOS=android GOARCH=arm64`, Android NDK clang) as `mux-nf-termux-android-arm64`, because Android lacks `/etc/resolv.conf`. This cannot be produced with `CGO_ENABLED=0`.

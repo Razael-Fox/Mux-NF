@@ -7,6 +7,9 @@ name: Release
 #   branch
 # - `workflow_dispatch`   -> classified by the ref it is run on.
 #
+# Version number: read from repo `VERSION` file; set it MANUALLY per change
+# (semver X.Y.Z). Workflow validates it and does NOT auto-create/bump numbers.
+#
 # Multi-OS targets are built WITHOUT cgo (CGO_ENABLED=0, static). Termux/
 # Android has its own dedicated target built WITH cgo (CGO_ENABLED=1, NDK),
 # because Android has no /etc/resolv.conf and needs a real C toolchain.
@@ -55,30 +58,28 @@ jobs:
             make_latest="false"
           fi
 
-          # Latest STABLE tag only: vX.Y.Z with no pre-release suffix.
-          prev_tag="$(git tag --list 'v*' --sort=-v:refname \
-                        | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)"
-
-          if [ -n "${prev_tag}" ]; then
-            base="${prev_tag#v}"
-          else
-            base="$(cat VERSION 2>/dev/null | tr -d '[:space:]' || echo '0.0.0')"
-            [ -n "${base}" ] || base="0.0.0"
+          # Version number source of truth: repo `VERSION` file, set MANUALLY
+          # per change (semver X.Y.Z). NO automatic version-number creation.
+          app_version="$(cat VERSION 2>/dev/null | tr -d '[:space:]' || true)"
+          if [ -z "${app_version}" ]; then
+            echo "::error::VERSION file is missing or empty; add a semver X.Y.Z number" >&2
+            exit 1
+          fi
+          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"${app_version}"; then
+            echo "::error::VERSION must be semver X.Y.Z, got '${app_version}'" >&2
+            exit 1
           fi
 
-          major=0; minor=0; patch=0
-          IFS='.' read -r major minor patch <<< "${base}"
-          major="${major:-0}"; minor="${minor:-0}"
-          patch="${patch%%[^0-9]*}"; patch="${patch:-0}"
+          # Latest STABLE tag only (vX.Y.Z, no pre-release), for changelog range.
+          prev_tag="$(git tag --list 'v*' --sort=-v:refname \
+                        | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+                        | grep -vx "v${app_version}" | head -n1 || true)"
 
           if [ "${prerelease}" = "false" ]; then
-            # Stable main release: bump patch over the last stable tag.
-            if [ -n "${prev_tag}" ]; then patch=$(( patch + 1 )); fi
-            app_version="${major}.${minor}.${patch}"
+            # Stable main release: version number is whatever VERSION says.
             version="v${app_version}"
           else
-            # Pre-release/beta: same base, unique beta suffix.
-            app_version="${major}.${minor}.${patch}"
+            # Pre-release/beta: same VERSION number + unique beta suffix.
             version="v${app_version}-beta.${sha}"
           fi
 
