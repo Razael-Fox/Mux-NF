@@ -262,7 +262,7 @@ func TestProcessQueueEmitsDiskFullWithoutDownloading(t *testing.T) {
 	ch := make(chan processEvent, 16)
 	go runProcessQueue(t.Context(), platform.Config{Platform: platform.Linux, CacheDir: dir, LogFile: filepath.Join(dir, "log.txt")},
 		[]github.FontAsset{{Name: "FiraCode.zip", DownloadURL: "http://127.0.0.1:0/nope", Size: 64 << 20}},
-		make(chan string, 1), ch)
+		make(chan string, 1), make(chan bool, 1), true, true, ch)
 
 	var events []processEvent
 	for ev := range ch {

@@ -29,6 +29,9 @@ type fontListModel struct {
 	windowSize int
 	termWidth  int
 	search     textinput.Model
+	// searchActive controls whether the search component is shown/focused.
+	// Hidden by default; reveal with the "/" keybind (Penambahan UI #2).
+	searchActive bool
 }
 
 func newFontListModel(title string, fonts []github.FontAsset, multiSelect bool, termWidth, termHeight int) fontListModel {
@@ -37,7 +40,6 @@ func newFontListModel(title string, fonts []github.FontAsset, multiSelect bool, 
 	ti.Prompt = ""
 	ti.TextStyle = StyleText
 	ti.PlaceholderStyle = StyleDim
-	ti.Focus()
 
 	m := fontListModel{
 		title:       title,
@@ -129,7 +131,25 @@ func (m fontListModel) Init() tea.Cmd {
 func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		switch msg.String() {
+		key := msg.String()
+
+		// Search keybind "/": reveal/focus the hidden search component.
+		if key == "/" && !m.searchActive {
+			m.searchActive = true
+			m.search.Focus()
+			return m, textinput.Blink
+		}
+
+		// Esc while searching closes search + clears filter; Esc otherwise goes back.
+		if key == "esc" && m.searchActive {
+			m.searchActive = false
+			m.search.Blur()
+			m.search.SetValue("")
+			m.applyFilter()
+			return m, nil
+		}
+
+		switch key {
 		case "esc":
 			return m, func() tea.Msg { return backMsg{} }
 
@@ -214,13 +234,17 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 		}
 	}
 
-	prevVal := m.search.Value()
-	var cmd tea.Cmd
-	m.search, cmd = m.search.Update(msg)
-	if m.search.Value() != prevVal {
-		m.applyFilter()
+	// When search is revealed, route typing into it normally.
+	if m.searchActive {
+		prevVal := m.search.Value()
+		var cmd tea.Cmd
+		m.search, cmd = m.search.Update(msg)
+		if m.search.Value() != prevVal {
+			m.applyFilter()
+		}
+		return m, cmd
 	}
-	return m, cmd
+	return m, nil
 }
 
 func (m fontListModel) View() string {
@@ -232,19 +256,22 @@ func (m fontListModel) View() string {
 
 	b.WriteString("  " + StyleSubtitle.Render(ansi.Truncate(m.title, maxLineW, "…")) + "\n\n")
 
-	searchW := m.termWidth - 6
-	if searchW < 24 {
-		searchW = 24
+	// Search component is hidden by default; reveal with "/".
+	if m.searchActive {
+		searchW := m.termWidth - 6
+		if searchW < 24 {
+			searchW = 24
+		}
+		if searchW > 64 {
+			searchW = 64
+		}
+		searchContent := StyleSecondary.Render("Search: ") + m.search.View()
+		searchBox := StyleSearchBox.Width(searchW).Render(searchContent)
+		for _, line := range strings.Split(searchBox, "\n") {
+			b.WriteString("  " + line + "\n")
+		}
+		b.WriteString("\n")
 	}
-	if searchW > 64 {
-		searchW = 64
-	}
-	searchContent := StyleSecondary.Render("Search: ") + m.search.View()
-	searchBox := StyleSearchBox.Width(searchW).Render(searchContent)
-	for _, line := range strings.Split(searchBox, "\n") {
-		b.WriteString("  " + line + "\n")
-	}
-	b.WriteString("\n")
 
 	total := len(m.filtered)
 	if total == 0 {
@@ -328,12 +355,12 @@ func (m fontListModel) View() string {
 		b.WriteString("  " + StylePrimary.Render(ansi.Truncate(countLine, maxLineW, "…")) + "\n")
 	}
 
-	helpText := "↑↓ Navigate • Enter: Select • Esc: Back"
+	helpText := "[↑↓] Navigate • [Enter] Select • [/] Search • [Esc] Back"
 	if m.multiSelect {
 		if len(m.selected) > 0 {
-			helpText = fmt.Sprintf("Space: Toggle • Enter: Install %d selected • Esc: Back", len(m.selected))
+			helpText = fmt.Sprintf("[Space] Toggle • [Enter] Install %d selected • [/] Search • [Esc] Back", len(m.selected))
 		} else {
-			helpText = "↑↓ Navigate • Enter: Install • Space: Mark • Esc: Back"
+			helpText = "[↑↓] Navigate • [Enter] Install • [Space] Mark • [/] Search • [Esc] Back"
 		}
 	}
 	b.WriteString("  " + StyleDim.Render(ansi.Truncate(helpText, maxLineW, "…")))

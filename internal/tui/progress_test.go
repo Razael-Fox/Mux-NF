@@ -63,7 +63,8 @@ func TestRunProcessQueueTermuxAppliesChosenFile(t *testing.T) {
 
 	ch := make(chan processEvent, 64)
 	choiceCh := make(chan string, 1)
-	go runProcessQueue(context.Background(), cfg, []github.FontAsset{{Name: "FiraCode.zip"}}, choiceCh, ch)
+	decisionCh := make(chan bool, 1)
+	go runProcessQueue(context.Background(), cfg, []github.FontAsset{{Name: "FiraCode.zip"}}, choiceCh, decisionCh, true, true, ch)
 
 	sawChoice := false
 	sawExtract := false
@@ -75,6 +76,9 @@ loop:
 		case ev, ok := <-ch:
 			if !ok {
 				t.Fatal("queue closed before completion")
+			}
+			if ev.decision != nil {
+				decisionCh <- true // install now
 			}
 			if ev.choice != nil {
 				sawChoice = true
@@ -293,7 +297,7 @@ func TestAppChoiceViewFitsScreen(t *testing.T) {
 	if !strings.Contains(view, "Select Font File to Apply") {
 		t.Fatalf("expected the picker title in view:\n%s", view)
 	}
-	if !strings.Contains(view, "Esc: Cancel") {
+	if !strings.Contains(view, "[Esc] Cancel") {
 		t.Fatalf("expected the footer to stay visible:\n%s", view)
 	}
 }

@@ -30,6 +30,7 @@ const (
 	screenSwitchSelect
 	screenProcessing
 	screenClearConfirm
+	screenRestoreConfirm
 	screenClearing
 	screenLogs
 )
@@ -89,6 +90,9 @@ type AppModel struct {
 	logViewer  logViewerModel
 	confirm    confirmModel
 	fetchFonts []github.FontAsset
+
+	// pendingRestore holds cached fonts awaiting restore confirmation.
+	pendingRestore []github.FontAsset
 }
 
 // detectInitialTermSize resolves terminal dimensions from COLUMNS/COLUMN and HEIGHT/LINES
@@ -214,7 +218,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.screen == screenProcessing {
 			m.progress.setSize(m.width, m.height)
 		}
-		if m.screen == screenClearConfirm {
+		if m.screen == screenClearConfirm || m.screen == screenRestoreConfirm {
 			m.confirm.termWidth = m.width
 		}
 		if m.screen == screenLogs {
@@ -274,9 +278,9 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.isOffline = msg.result.Offline
 		m.fetchFonts = msg.result.Assets
 
-		title := "Select Fonts to Install"
+		title := "Select or Search fonts to Install"
 		if m.isOffline {
-			title = "[Offline Mode] Select Fonts to Install"
+			title = "[Offline Mode] Select or Search fonts to Install"
 		}
 		m.fontList = newFontListModel(title, m.fetchFonts, true, m.width, m.height)
 		m.navigateTo(screenInstallSelect)
@@ -293,7 +297,13 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.goBack()
 			return m, nil
 		}
+		origin := m.screen
 		m.progress = newProgressModel(m.cfg, msg.fonts, m.width, m.height)
+		// Penambahan UI #1 applies when installing fonts; Penambahan UI #3
+		// Termux file picker applies on the install flow (and Switch, when a
+		// cached archive has several faces). Dynamic per origin screen.
+		m.progress.askInstallConfirm = origin == screenInstallSelect
+		m.progress.askFileChoice = origin == screenInstallSelect || origin == screenSwitchSelect
 		m.navigateTo(screenProcessing)
 		return m, m.progress.start()
 
@@ -301,6 +311,11 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !msg.confirmed {
 			m.goBack()
 			return m, nil
+		}
+		// Restore Profile has its own handler (Pembaruan Sistem #2).
+		if m.screen == screenRestoreConfirm {
+			cmd := m.startRestore()
+			return m, cmd
 		}
 		m.navigateTo(screenClearing)
 		return m, tea.Batch(m.spinner.Tick, clearCacheCmd(m.cfg.CacheDir, m.cfg.LogFile))
@@ -385,10 +400,11 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					DownloadURL: github.DirectDownloadBase + name,
 				})
 			}
-			logger.Write(m.cfg.LogFile, fmt.Sprintf("Started restore of %d fonts from profile.", len(toRestore)))
-			m.progress = newProgressModel(m.cfg, toRestore, m.width, m.height)
-			m.navigateTo(screenProcessing)
-			return m, m.progress.start()
+			// Restore Profile Menu: confirm before restoring (Pembaruan Sistem #2).
+			m.pendingRestore = toRestore
+			m.confirm = newConfirmModel(fmt.Sprintf("Restore %d cached font(s) from profile?", len(toRestore)), m.width)
+			m.navigateTo(screenRestoreConfirm)
+			return m, nil
 
 		case ActionClear:
 			m.confirm = newConfirmModel("Are you sure you want to clear the font cache?", m.width)
@@ -410,7 +426,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.fontList, cmd = m.fontList.Update(msg)
 	case screenProcessing:
 		m.progress, cmd = m.progress.Update(msg)
-	case screenClearConfirm:
+	case screenClearConfirm, screenRestoreConfirm:
 		m.confirm, cmd = m.confirm.Update(msg)
 	case screenLogs:
 		m.logViewer, cmd = m.logViewer.Update(msg)
@@ -443,7 +459,7 @@ func (m AppModel) View() string {
 		b.WriteString(m.fontList.View())
 	case screenProcessing:
 		b.WriteString(m.progress.View())
-	case screenClearConfirm:
+	case screenClearConfirm, screenRestoreConfirm:
 		b.WriteString(m.confirm.View())
 	case screenLogs:
 		b.WriteString(m.logViewer.View())
@@ -459,4 +475,16 @@ func (m AppModel) View() string {
 			Render(content)
 	}
 	return content
+}
+
+// startRestore launches the dedicated restore-profile handler. Cached fonts
+// are not re-downloaded, no Termux font-file question is asked, each font is
+// installed at most once, and late completion signals cannot hijack navigation.
+func (m *AppModel) startRestore() tea.Cmd {
+	logger.Write(m.cfg.LogFile, fmt.Sprintf("Started restore of %d fonts from profile.", len(m.pendingRestore)))
+	m.progress = newProgressModel(m.cfg, m.pendingRestore, m.width, m.height)
+	m.progress.askInstallConfirm = false
+	m.progress.askFileChoice = false
+	m.navigateTo(screenProcessing)
+	return m.progress.start()
 }

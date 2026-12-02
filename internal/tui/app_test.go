@@ -48,7 +48,8 @@ func TestFontListFilterAndMultiSelect(t *testing.T) {
 
 	fl := newFontListModel("Select Fonts", fonts, true, 60, 30)
 
-	// Type "fira"
+	// Reveal search (keybind "/"), then type "fira"
+	fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
 	for _, r := range "fira" {
 		fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
@@ -80,6 +81,7 @@ func TestFontListEnterInstallsHighlightedFontWithoutSelection(t *testing.T) {
 	}
 
 	fl := newFontListModel("Select Fonts to Install", fonts, true, 60, 30)
+	fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
 	for _, r := range "fira" {
 		fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
@@ -101,6 +103,7 @@ func TestFontListEnterInstallsHighlightedFontWithoutSelection(t *testing.T) {
 func TestFontListEnterWithNoMatchesIsNoOp(t *testing.T) {
 	fonts := []github.FontAsset{{Name: "FiraCode.zip"}}
 	fl := newFontListModel("Select Fonts to Install", fonts, true, 60, 30)
+	fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
 	for _, r := range "zzz" {
 		fl, _ = fl.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}

@@ -108,10 +108,9 @@ func (m logViewerModel) View() string {
 	if headerGap < 2 {
 		headerGap = 2
 	}
-	header := fmt.Sprintf("  %s%s%s",
+	header := fmt.Sprintf("  %s%s",
 		StyleTitle.Render("Logs"),
 		strings.Repeat(" ", headerGap),
-		StyleDim.Render("[Q] Close"),
 	)
 	b.WriteString(header + "\n\n")
 
@@ -120,6 +119,6 @@ func (m logViewerModel) View() string {
 		b.WriteString("  " + line + "\n")
 	}
 
-	b.WriteString("\n  " + StyleDim.Render("↑↓ Scroll  •  [C] Clear  •  [Q/Esc] Close"))
+	b.WriteString("\n  " + StyleDim.Render("[↑↓] Scroll  •  [C] Clear  •  [Q/Esc] Close"))
 	return b.String()
 }

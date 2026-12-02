@@ -88,6 +88,6 @@ func (m menuModel) View() string {
 		}
 	}
 
-	b.WriteString("\n  " + StyleDim.Render("↑↓ Navigate  •  Enter Select"))
+	b.WriteString("\n  " + StyleDim.Render("[↑↓] Navigate  •  [Enter] Select"))
 	return b.String()
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
@@ -25,6 +26,7 @@ const (
 	itemPending itemState = iota
 	itemActive
 	itemDone
+	itemSkipped
 	itemFailed
 )
 
@@ -39,6 +41,12 @@ type choiceRequest struct {
 	recommended string
 }
 
+// decisionRequest asks the user whether to install a freshly downloaded font
+// now or keep it cached for later.
+type decisionRequest struct {
+	asset string
+}
+
 type processEvent struct {
 	index     int
 	state     itemState
@@ -50,6 +58,7 @@ type processEvent struct {
 	extracted string
 	fontFiles []string
 	choice    *choiceRequest
+	decision  *decisionRequest
 }
 
 // panelEntry is a font file of the current archive shown in the extraction
@@ -76,16 +85,31 @@ type progressModel struct {
 	termHeight int
 	ch         chan processEvent
 	choiceCh   chan string
+	decisionCh chan bool
 	cancel     context.CancelFunc
+
+	// askInstallConfirm enables Penambahan UI #1 (install now / later).
+	askInstallConfirm bool
+	// askFileChoice enables the Termux font-file picker after the user chooses
+	// to install now. Restore-profile batches disable it.
+	askFileChoice bool
 
 	extracted []string
 	panel     []panelEntry
+
+	// Penambahan UI #1: install-now-or-later confirmation.
+	deciding       bool
+	decisionAsset  string
+	decisionCursor int
 
 	choosing          bool
 	choiceAsset       string
 	choiceFiles       []installer.FontFile
 	choiceCursor      int
 	choiceRecommended string
+	// choiceSearch filters the font-file picker; shown on demand via keybind.
+	choiceSearch       textinput.Model
+	choiceSearchActive bool
 
 	glowActive bool
 	glowFrame  int
@@ -98,12 +122,19 @@ type progressModel struct {
 
 func newProgressModel(cfg platform.Config, fonts []github.FontAsset, termWidth, termHeight int) progressModel {
 	states := make([]itemState, len(fonts))
+	csi := textinput.New()
+	csi.Prompt = ""
+	csi.Placeholder = "type to filter..."
+	csi.TextStyle = StyleText
+	csi.PlaceholderStyle = StyleDim
+
 	m := progressModel{
-		cfg:        cfg,
-		fonts:      fonts,
-		states:     states,
-		statusText: "Preparing...",
-		ch:         make(chan processEvent, 64),
+		cfg:          cfg,
+		fonts:        fonts,
+		states:       states,
+		statusText:   "Preparing...",
+		ch:           make(chan processEvent, 64),
+		choiceSearch: csi,
 	}
 	m.setSize(termWidth, termHeight)
 	return m
@@ -124,8 +155,9 @@ func (m *progressModel) start() tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.choiceCh = make(chan string, 1)
+	m.decisionCh = make(chan bool, 1)
 
-	go runProcessQueue(ctx, m.cfg, m.fonts, m.choiceCh, m.ch)
+	go runProcessQueue(ctx, m.cfg, m.fonts, m.choiceCh, m.decisionCh, m.askInstallConfirm, m.askFileChoice, m.ch)
 	return waitForProcessEvent(m.ch)
 }
 
@@ -151,7 +183,7 @@ func needsFontChoice(cfg platform.Config, files []installer.FontFile) bool {
 	return cfg.Platform == platform.Termux && len(files) > 1
 }
 
-func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.FontAsset, choiceCh <-chan string, ch chan<- processEvent) {
+func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.FontAsset, choiceCh <-chan string, decisionCh <-chan bool, askInstallConfirm, askFileChoice bool, ch chan<- processEvent) {
 	defer close(ch)
 
 	for i, font := range fonts {
@@ -194,6 +226,9 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 				}
 			})
 			if err != nil {
+				if ctx.Err() != nil {
+					return // cancelled by the user; don't report a spurious failure
+				}
 				logger.Write(cfg.LogFile, fmt.Sprintf("Failed to download %s: %v", font.Name, err))
 				kind, msg := classifyFailure(err)
 				ch <- processEvent{
@@ -227,8 +262,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 			continue
 		}
 
-		// Termux can only activate one font file at a time, so let the user
-		// choose which .ttf/.otf from the archive should be applied.
+		// List font files once for both the panel and the Termux picker.
 		entry := ""
 		status := "Extracting & installing..."
 		files, listErr := installer.ListFontFiles(zipPath)
@@ -246,7 +280,44 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 			}
 		}
 
-		if listErr == nil && needsFontChoice(cfg, files) {
+		// Penambahan UI #1: the font is ready; ask whether to install now or
+		// later. No Termux font-file question is asked before this.
+		installNow := true
+		if askInstallConfirm {
+			ch <- processEvent{
+				index:    i,
+				state:    itemActive,
+				status:   "Ready to install.",
+				progress: 1.0,
+				decision: &decisionRequest{asset: font.Name},
+			}
+
+			select {
+			case installNow = <-decisionCh:
+			case <-ctx.Done():
+				return
+			}
+		}
+
+		if !installNow {
+			// Keep the downloaded/cached archive; do not install.
+			ch <- processEvent{
+				index:    i,
+				state:    itemSkipped,
+				status:   "Saved (install later)",
+				progress: 1.0,
+			}
+			continue
+		}
+
+		if ctx.Err() != nil {
+			return
+		}
+
+		// Termux can only activate one font file at a time, so let the user
+		// choose which .ttf/.otf from the archive should be applied. This is
+		// asked only after choosing "install now", per-font, in sequence.
+		if listErr == nil && askFileChoice && needsFontChoice(cfg, files) {
 			ch <- processEvent{
 				index:    i,
 				state:    itemActive,
@@ -360,6 +431,18 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case progressMsg:
 		ev := processEvent(msg)
+		if ev.decision != nil {
+			// The queue is blocked until a decision is sent on decisionCh.
+			m.deciding = true
+			m.decisionAsset = ev.decision.asset
+			m.decisionCursor = 0
+			m.statusText = ev.status
+			m.progress = ev.progress
+			m.statusKind = statusInfo
+			m.glowActive = false
+			return m, nil
+		}
+
 		if ev.choice != nil {
 			// The queue is blocked until a selection is sent on choiceCh.
 			m.choosing = true
@@ -444,6 +527,9 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 		return m, glowTick()
 
 	case tea.KeyMsg:
+		if m.deciding {
+			return m.handleDecisionKey(msg)
+		}
 		if m.choosing {
 			return m.handleChoiceKey(msg)
 		}
@@ -459,11 +545,40 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 }
 
 func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) {
-	n := len(m.choiceFiles)
-	switch msg.String() {
+	key := msg.String()
+
+	// Search keybind: "/" reveals the search component; type normally after.
+	if key == "/" && !m.choiceSearchActive {
+		m.choiceSearchActive = true
+		m.choiceSearch.Focus()
+		return m, textinput.Blink
+	}
+
+	if m.choiceSearchActive {
+		// Esc closes search and clears the filter instead of cancelling.
+		if key == "esc" {
+			m.choiceSearchActive = false
+			m.choiceSearch.Blur()
+			m.choiceSearch.SetValue("")
+			m.clampChoiceCursor()
+			return m, nil
+		}
+		// Enter applies the highlighted file; arrows still move the cursor.
+		if key != "enter" && key != "up" && key != "down" && key != "pgup" && key != "pgdown" && key != " " {
+			var cmd tea.Cmd
+			m.choiceSearch, cmd = m.choiceSearch.Update(msg)
+			m.clampChoiceCursor()
+			return m, cmd
+		}
+	}
+
+	files := m.filteredChoiceFiles()
+	n := len(files)
+	switch key {
 	case "esc":
 		m.stop()
 		m.choosing = false
+		m.choiceSearchActive = false
 		return m, func() tea.Msg { return backMsg{} }
 	case "up", "k":
 		if n > 0 {
@@ -489,10 +604,12 @@ func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) 
 		}
 	case "enter", " ":
 		if n == 0 {
-			return m, nil
+			return m, nil // no matching file; cannot select
 		}
-		chosen := m.choiceFiles[m.choiceCursor]
+		chosen := files[m.choiceCursor]
 		m.choosing = false
+		m.choiceSearchActive = false
+		m.choiceSearch.SetValue("")
 		m.statusText = "Applying " + chosen.Name + "..."
 		if m.choiceCh != nil {
 			select {
@@ -503,6 +620,57 @@ func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) 
 		return m, waitForProcessEvent(m.ch)
 	}
 	return m, nil
+}
+
+// handleDecisionKey handles Penambahan UI #1: install now or later.
+func (m progressModel) handleDecisionKey(msg tea.KeyMsg) (progressModel, tea.Cmd) {
+	switch msg.String() {
+	case "left", "h", "right", "l", "tab", "up", "k", "down", "j":
+		m.decisionCursor = 1 - m.decisionCursor
+	case "y":
+		return m.sendDecision(true)
+	case "n":
+		return m.sendDecision(false)
+	case "enter", " ":
+		return m.sendDecision(m.decisionCursor == 0)
+	}
+	return m, nil
+}
+
+func (m progressModel) sendDecision(installNow bool) (progressModel, tea.Cmd) {
+	m.deciding = false
+	if m.decisionCh != nil {
+		select {
+		case m.decisionCh <- installNow:
+		default:
+		}
+	}
+	return m, waitForProcessEvent(m.ch)
+}
+
+// filteredChoiceFiles returns choice files matching the search query.
+func (m progressModel) filteredChoiceFiles() []installer.FontFile {
+	q := strings.ToLower(strings.TrimSpace(m.choiceSearch.Value()))
+	if q == "" {
+		return m.choiceFiles
+	}
+	out := make([]installer.FontFile, 0, len(m.choiceFiles))
+	for _, f := range m.choiceFiles {
+		if strings.Contains(strings.ToLower(f.Name), q) || strings.Contains(strings.ToLower(f.Entry), q) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func (m *progressModel) clampChoiceCursor() {
+	n := len(m.filteredChoiceFiles())
+	if m.choiceCursor >= n {
+		m.choiceCursor = n - 1
+	}
+	if m.choiceCursor < 0 {
+		m.choiceCursor = 0
+	}
 }
 
 func recommendedIndex(files []installer.FontFile, entry string) int {
@@ -541,6 +709,9 @@ func (m progressModel) choicePageSize() int {
 }
 
 func (m progressModel) View() string {
+	if m.deciding {
+		return m.decisionView()
+	}
 	if m.choosing {
 		return m.choiceView()
 	}
@@ -665,6 +836,9 @@ func (m progressModel) progressView() string {
 		case itemDone:
 			name := ansi.Truncate(f.Name, maxLineW-3, "…")
 			b.WriteString(fmt.Sprintf("  %s  %s\n", StyleSuccess.Render("✓"), StyleSuccess.Render(name)))
+		case itemSkipped:
+			name := ansi.Truncate(f.Name, maxLineW-3, "…")
+			b.WriteString(fmt.Sprintf("  %s  %s\n", StyleDim.Render("○"), StyleDim.Render(name)))
 		case itemFailed:
 			name := ansi.Truncate(f.Name, maxLineW-3, "…")
 			b.WriteString(fmt.Sprintf("  %s  %s\n", StyleError.Render("✗"), StyleError.Render(name)))
@@ -766,16 +940,36 @@ func (m progressModel) choiceView() string {
 	noteBox := renderWrappedBox(StyleNoteBox, note, m.termWidth, 2)
 	b.WriteString(noteBox + "\n\n")
 
-	// Keep the list, count line, and footer inside the viewport: the app header
-	// takes 5 lines (3 + blank spacer), and the remaining chrome is measured
-	// from the rendered note so it adapts to narrow terminals.
+	// Search component, hidden by default; reveal with "/".
+	searchLines := 0
+	if m.choiceSearchActive {
+		searchW := maxLineW - 4
+		if searchW < 24 {
+			searchW = 24
+		}
+		searchContent := StyleSecondary.Render("Search: ") + m.choiceSearch.View()
+		searchBox := StyleSearchBox.Width(searchW).Render(searchContent)
+		for _, line := range strings.Split(searchBox, "\n") {
+			b.WriteString("  " + line + "\n")
+		}
+		searchLines = strings.Count(searchBox, "\n") + 2
+		b.WriteString("\n")
+	}
+
+	files := m.filteredChoiceFiles()
+
+	// Keep the list, count line, and footer inside the viewport.
 	noteLines := strings.Count(noteBox, "\n") + 1
-	listSpace := m.termHeight - 5 - (4 + noteLines + 4)
+	listSpace := m.termHeight - 5 - (4 + noteLines + 4) - searchLines
 	if listSpace < 3 {
 		listSpace = 3
 	}
 
-	total := len(m.choiceFiles)
+	total := len(files)
+	if total == 0 {
+		b.WriteString("  " + StyleError.Render("No matching files found.") + "\n")
+	}
+
 	windowSize := total
 	if windowSize > listSpace {
 		windowSize = listSpace
@@ -794,7 +988,7 @@ func (m progressModel) choiceView() string {
 	end := start + windowSize
 
 	for i := start; i < end; i++ {
-		f := m.choiceFiles[i]
+		f := files[i]
 		cursor := "  "
 		nameStyle := StyleText
 		if i == m.choiceCursor {
@@ -820,7 +1014,35 @@ func (m progressModel) choiceView() string {
 		countLine := fmt.Sprintf("Showing %d–%d of %d files", start+1, end, total)
 		b.WriteString("  " + StylePrimary.Render(ansi.Truncate(countLine, maxLineW, "…")) + "\n")
 	}
-	b.WriteString("  " + StyleDim.Render(ansi.Truncate("↑↓ Navigate • Enter: Apply • Esc: Cancel", maxLineW, "…")))
+	b.WriteString("  " + StyleDim.Render(ansi.Truncate("[Enter] Apply • [/] Search • [Esc] Cancel", maxLineW, "…")))
+
+	return b.String()
+}
+
+// decisionView renders Penambahan UI #1: install now or later.
+func (m progressModel) decisionView() string {
+	var b strings.Builder
+	maxLineW := m.termWidth - 4
+	if maxLineW < 24 {
+		maxLineW = 24
+	}
+
+	b.WriteString(fmt.Sprintf("  %s\n\n", StyleTitle.Render("Install Font?")))
+	b.WriteString(fmt.Sprintf("  %s  %s\n\n",
+		StyleDim.Render("Font :"),
+		StyleText.Render(ansi.Truncate(m.decisionAsset, maxLineW-10, "…")),
+	))
+	b.WriteString("  " + StyleText.Render("Font selesai didownload. Pasang sekarang atau nanti?") + "\n\n")
+
+	now := "   " + StyleText.Render("Install Now")
+	later := "   " + StyleText.Render("Later")
+	if m.decisionCursor == 0 {
+		now = StyleAccent.Render(" ❯ ") + StyleSecondary.Render("Install Now")
+	} else {
+		later = StyleAccent.Render(" ❯ ") + StyleSecondary.Render("Later")
+	}
+	b.WriteString(fmt.Sprintf("  %s   %s\n\n", now, later))
+	b.WriteString("  " + StyleDim.Render(ansi.Truncate("[←/→] Select • [Enter] Confirm • [Y/N]", maxLineW, "…")))
 
 	return b.String()
 }

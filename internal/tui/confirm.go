@@ -70,6 +70,6 @@ func (m confirmModel) View() string {
 	}
 
 	b.WriteString(fmt.Sprintf("  %s   %s\n\n", yesLabel, noLabel))
-	b.WriteString("  " + StyleDim.Render("←/→ Select  •  Enter Confirm  •  Y/N"))
+	b.WriteString("  " + StyleDim.Render("[←/→] Select  •  [Enter] Confirm  •  [Y/N]"))
 	return b.String()
 }
