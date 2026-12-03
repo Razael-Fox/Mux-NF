@@ -115,10 +115,10 @@ Install directly from GitHub:
 curl -fsSL https://raw.githubusercontent.com/Razael-Fox/Mux-NF/main/install.sh | bash
 ```
 
-> **Note:** Until the Go rewrite is merged into `main`, build it from the `go-version` branch:
+> **Note:** Until the Go rewrite is merged into `main`, build it from the `v2` branch:
 >
 > ```sh
-> git clone -b go-version https://github.com/Razael-Fox/Mux-NF.git
+> git clone -b v2 https://github.com/Razael-Fox/Mux-NF.git
 > cd Mux-NF
 > go build -trimpath -ldflags="-s -w" -o mux-nf .
 > ./mux-nf
