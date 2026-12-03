@@ -66,9 +66,10 @@ A Blazing-Fast Interactive CLI Nerd Font Manager for Termux, macOS, and Linux �
 
 ## Requirements
 
-- **Go 1.27 or newer** (only needed to build; the installer compiles from source).
-- **git** (used by the installer).
-- **C toolchain / cgo** when building on Termux — required for DNS (see [Troubleshooting](#troubleshooting)).
+- The one-line installer only needs **`curl` or `wget`**; it downloads a prebuilt binary (no Go, no git, no compilation). Supported platforms: Termux (android-arm64), Linux (amd64/arm64), macOS (amd64/arm64).
+- **Go 1.27 or newer** — only needed to [build from source](#build-from-source).
+- **git** — only needed to clone the repository when building from source.
+- **C toolchain / cgo** when building on Termux from source — required for DNS (see [Troubleshooting](#troubleshooting)). The prebuilt `mux-nf-termux-android-arm64` artifact is already built with cgo.
 - A terminal with 256-color support for the TUI.
 
 ## Install
@@ -79,10 +80,19 @@ A Blazing-Fast Interactive CLI Nerd Font Manager for Termux, macOS, and Linux �
 curl -fsSL https://mux-nf.razael-fox.my.id/install | bash
 ```
 
-The installer clones the repository, compiles the Go binary, and installs it to:
+The installer **auto-detects your platform**, downloads the matching prebuilt binary from **GitHub Releases** (**latest stable release** by default; no Go/git/compilation), installs it to **`~/.mux-nf/bin/mux-nf`**, and **registers `~/.mux-nf/bin` on your `PATH`** (adds an `export PATH=...` line to your shell rc and, on Termux, `$PREFIX/etc/profile.d/mux-nf.sh`). Restart your shell or `source` your rc file if `mux-nf` isn't found immediately.
 
-- **Termux:** `$PREFIX/bin/mux-nf` (installs Go and Git automatically via `pkg`/`pacman` if missing).
-- **Linux/macOS:** `/usr/local/bin/mux-nf` if writable, otherwise `~/.local/bin/mux-nf`. Go and Git must already be installed.
+Detected assets (see [Automated Multi-OS Releases](#automated-multi-os-releases)): `mux-nf-termux-android-arm64`, `mux-nf-linux-{amd64,arm64}`, `mux-nf-darwin-{amd64,arm64}` (Windows artifacts are published but not an officially supported runtime).
+
+Overrides: `MUX_NF_VERSION` (pin a release tag instead of latest), `MUX_NF_INSTALL_DIR`, `MUX_NF_REPO`, `MUX_NF_TOKEN` (or `GITHUB_TOKEN`/`GH_TOKEN`).
+
+**Migrating from V1 (TypeScript/NodeJS):** if you previously installed Mux-NF V1 (cloned into `~/.mux-nf`, registered with `npm link`, required Node.js), just run the latest installer once — **no separate reinstall or uninstall needed**. The installer auto-detects a V1 install, removes V1's globally `npm link`ed `mux-nf`, installs the V2 (Go) binary to `~/.mux-nf/bin/mux-nf`, and puts `~/.mux-nf/bin` first on `PATH`. Nothing you own is deleted: `~/.mux-nf/config.json`, `~/.mux-nf/logs.txt`, font caches, and installed fonts are preserved (V1-only fields such as `activeProfile` are simply ignored). Node.js is no longer required. Any cached V1 `node_modules`/`dist` are left in place but unused; you can remove them manually. (Back up `~/.mux-nf/config.json` first if you want extra safety.)
+
+**Pre-release:** pass `--pre-release` to install the **latest pre-release (beta)** instead of the latest stable release. Because the installer is piped to `bash`, forward the argument with `-s --`:
+
+```sh
+curl -fsSL https://mux-nf.razael-fox.my.id/install | bash -s -- --pre-release
+```
 
 <details>
 <summary><b>Termux (Android)</b></summary>
@@ -141,9 +151,7 @@ On Termux, build natively with cgo enabled (the default) instead of cross-compil
 
 <details>
 
-- Remove the binary:
-  - **Termux:** `rm "$PREFIX/bin/mux-nf"`
-  - **Linux/macOS:** `sudo rm /usr/local/bin/mux-nf` (or `rm ~/.local/bin/mux-nf`)
+- Remove the binary: `rm ~/.mux-nf/bin/mux-nf` (remove `~/.mux-nf/bin` from `PATH` / your shell rc, e.g. `$PREFIX/etc/profile.d/mux-nf.sh` on Termux)
 - Optionally remove caches and config:
   - Download cache: `~/.termux/fonts_cache` (Termux) or `~/.cache/mux-nf` (macOS/Linux)
   - Logs & profile: `~/.mux-nf` (Termux) or `~/.config/mux-nf` (macOS/Linux)
