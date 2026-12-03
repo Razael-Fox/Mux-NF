@@ -115,15 +115,6 @@ Install directly from GitHub:
 curl -fsSL https://raw.githubusercontent.com/Razael-Fox/Mux-NF/main/install.sh | bash
 ```
 
-> **Note:** Until the Go rewrite is merged into `main`, build it from the `v2` branch:
->
-> ```sh
-> git clone -b v2 https://github.com/Razael-Fox/Mux-NF.git
-> cd Mux-NF
-> go build -trimpath -ldflags="-s -w" -o mux-nf .
-> ./mux-nf
-> ```
-
 ### Build from Source
 
 ```sh
@@ -249,7 +240,7 @@ On Termux, installing a font replaces `~/.termux/font.ttf` and runs `termux-relo
 - **Dedicated Termux/Android target built WITH cgo** (`CGO_ENABLED=1`, `GOOS=android GOARCH=arm64`, Android NDK clang) as `mux-nf-termux-android-arm64`, because Android lacks `/etc/resolv.conf`. This cannot be produced with `CGO_ENABLED=0`.
 - Creates the git tag + GitHub Release and attaches all binaries.
 
-> **Caveats:** **main must contain the Go rewrite** for the build to succeed (`main` currently still holds the old TypeScript version on this remote). Windows output compiles but isn't a supported runtime target. The Termux artifact needs the NDK download to succeed and is produced by CI; locally you still build Termux natively with `pkg install clang`.
+> **Caveats:** **main must contain the Go rewrite** for the build to succeed (`main` now holds the Go rewrite; `v2` mirrors it). Windows output compiles but isn't a supported runtime target. The Termux artifact needs the NDK download to succeed and is produced by CI; locally you still build Termux natively with `pkg install clang`.
 
 ## Development
 
