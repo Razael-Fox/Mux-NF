@@ -88,7 +88,7 @@ export default function Home() {
                   <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#e0af68]"></div>
                   <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#9ece6a]"></div>
                 </div>
-                <div className="mx-auto text-[10px] sm:text-xs font-mono text-[#565f89]">user@termux:~</div>
+                <div className="mx-auto text-[10px] sm:text-xs font-mono text-[#565f89]"><span className="nf" aria-hidden="true">{'\uF17B'}</span> user@termux:~</div>
               </div>
               {/* Terminal Window Body */}
               <div className="p-4 sm:p-5 font-mono text-[11px] sm:text-sm leading-relaxed overflow-x-auto">

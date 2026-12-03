@@ -88,6 +88,18 @@ html {
   color-scheme: dark;
 }
 
+/* Real Nerd Font (FiraCode Nerd Font, downloaded by mux-nf) for rendering Nerd Font glyphs */
+@font-face {
+  font-family: "NerdFont";
+  src: url("/fonts/FiraCodeNerdFont-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+.nf {
+  font-family: "NerdFont", var(--font-geist-mono), monospace;
+}
+
 /* Touch interaction */
 [data-slot="button"],
 a[class] {
