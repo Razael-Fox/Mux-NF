@@ -8,6 +8,7 @@ import { LangToggle } from '@/components/lang-toggle';
 import { CopyButton } from '@/components/copy-button';
 import { dict, type Lang } from '@/lib/i18n';
 import { INSTALL_CMD, GITHUB_URL, GITHUB_AUTHOR_URL, VERSION } from '@/lib/site';
+import { REAL_INSTALL } from '@/lib/transcripts';
 
 const FEATURE_META = [
   { Icon: ShieldCheck, color: '#7aa2f7' },
@@ -81,39 +82,22 @@ export default function Home() {
           <div className="relative group w-full max-w-full sm:max-w-lg mx-auto mt-8 lg:mt-0 lg:ml-auto">
             <div className="absolute -inset-1 bg-gradient-to-r from-[#7aa2f7] to-[#bb9af7] rounded-xl blur opacity-25 group-hover:opacity-40 transition duration-1000"></div>
             <div className="relative bg-card border border-white/10 rounded-xl overflow-hidden shadow-2xl">
-              {/* Terminal Window Header */}
-              <div className="flex items-center px-3 sm:px-4 py-2 sm:py-3 bg-background border-b border-white/5">
-                <div className="flex space-x-1.5 sm:space-x-2">
-                  <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#f7768e]"></div>
-                  <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#e0af68]"></div>
-                  <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#9ece6a]"></div>
-                </div>
-                <div className="mx-auto text-[10px] sm:text-xs font-mono text-[#565f89]"><span className="nf" aria-hidden="true">{'\uF17B'}</span> user@termux:~</div>
-              </div>
-              {/* Terminal Window Body */}
+              {/* Real TUI recreation — captured verbatim from mux-nf v2.0.0 (termux/arm64) */}
               <div className="p-4 sm:p-5 font-mono text-[11px] sm:text-sm leading-relaxed overflow-x-auto">
-                <p><span className="text-[#9ece6a]">user@termux</span> <span className="text-[#7aa2f7]">~</span> $ mux-nf</p>
-                <div className="mt-3 sm:mt-4">
-                  <pre className="text-[#7dcfff] font-bold leading-tight text-[8px] sm:text-xs md:text-sm">
-{`   __  __ _   ___  __   _  _ ___ 
-  |  \\/  | | | \\ \\/ /  | \\| | __|
-  | |\\/| | |_| |>  <   | .\\\` | _| 
-  |_|  |_|\\__,_/_/\\_\\  |_|\\_|_|  `}
-                  </pre>
-                  <div className="mt-3 sm:mt-4 flex flex-col sm:flex-row sm:justify-between sm:items-center">
-                    <span className="text-[#7aa2f7] font-bold">Mux-NF Manager</span>
-                    <span className="mt-1 sm:mt-0"><span className="text-[#565f89]">{t.termVer}</span> <span className="text-[#9ece6a] font-bold">{VERSION} Stable</span></span>
+                <div className="rounded-md border border-[#292e42] p-3 sm:p-4 min-w-0">
+                  <div className="flex items-center justify-between gap-4 border-b border-[#292e42] pb-2 mb-3">
+                    <span className="truncate"><span className="nf" aria-hidden="true">{'\uF17B'}</span> <span className="font-bold">Mux-NF</span> <span className="text-[#9ece6a]">v{VERSION}</span></span>
+                    <span className="whitespace-nowrap"><span className="text-[#565f89]">Termux</span> │ <span className="text-[#9ece6a]">online</span></span>
                   </div>
-                  <p className="text-[#e0af68] mt-1 mb-3 sm:mb-4">{t.termStatus}</p>
-
-                  <p className="text-[#bb9af7] font-bold">{t.termMenu}</p>
-                  <p className="text-[#7dcfff] font-bold">{t.termOpt1}</p>
-                  <p className="text-foreground">{t.termOpt2}</p>
-                  <p className="text-foreground">{t.termOpt3}</p>
-                  <p className="text-foreground">{t.termOpt4}</p>
-                  <p className="text-foreground">{t.termOpt5}</p>
-                  <p className="text-foreground">{t.termOpt6}</p>
-                  <p className="text-foreground">{t.termOpt7}</p>
+                  <p className="font-bold mb-2">Main Menu</p>
+                  <p className="text-[#7dcfff] font-bold">❯  Install New Fonts</p>
+                  <p className="text-foreground">   Switch Active Font</p>
+                  <p className="text-foreground">   View Logs</p>
+                  <p className="text-foreground">   Backup Profile</p>
+                  <p className="text-foreground">   Restore Profile</p>
+                  <p className="text-foreground">   Clear Cache</p>
+                  <p className="text-foreground">   Exit</p>
+                  <p className="text-[#565f89] mt-3">[↑↓] Navigate  •  [Enter] Select</p>
                 </div>
               </div>
             </div>
@@ -158,6 +142,7 @@ export default function Home() {
               </code>
               <CopyButton command={INSTALL_CMD} label={t.copy} />
             </div>
+            <pre className="max-w-2xl mx-auto overflow-x-auto rounded-xl border border-white/10 bg-black/50 p-3 sm:p-4 mt-5 text-[11px] sm:text-xs text-[#9ece6a] leading-relaxed" aria-label="Real captured output of mux-nf --install FiraCode">{REAL_INSTALL}</pre>
             <p className="text-center text-xs sm:text-sm text-[#565f89] mt-5 sm:mt-6 font-medium">{t.instNote}</p>
           </Card>
         </section>
