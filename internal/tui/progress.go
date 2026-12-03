@@ -53,7 +53,6 @@ type processEvent struct {
 	status    string
 	kind      statusKind
 	progress  float64
-	errMsg    string
 	allDone   bool
 	extracted string
 	fontFiles []string
@@ -94,8 +93,7 @@ type progressModel struct {
 	// to install now. Restore-profile batches disable it.
 	askFileChoice bool
 
-	extracted []string
-	panel     []panelEntry
+	panel []panelEntry
 
 	// Penambahan UI #1: install-now-or-later confirmation.
 	deciding       bool
@@ -236,7 +234,6 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 					state:  itemFailed,
 					status: msg,
 					kind:   kind,
-					errMsg: err.Error(),
 				}
 				continue
 			}
@@ -362,7 +359,6 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 				state:  itemFailed,
 				status: msg,
 				kind:   kind,
-				errMsg: err.Error(),
 			}
 			continue
 		}
@@ -401,10 +397,6 @@ func (m *progressModel) addExtracted(name string) {
 		m.panel = append(m.panel, panelEntry{Name: name, Done: true})
 	}
 
-	m.extracted = append(m.extracted, name)
-	if len(m.extracted) > maxExtractedLog {
-		m.extracted = m.extracted[len(m.extracted)-maxExtractedLog:]
-	}
 }
 
 func (m *progressModel) setFontFiles(names []string) {
@@ -920,7 +912,7 @@ func (m progressModel) renderExtractedBox(lines, maxLineW int) string {
 	}
 
 	content := title + "\n" + strings.Join(body, "\n")
-	return renderTitledBox(StyleExtractBox, content, m.termWidth, 2)
+	return renderWrappedBox(StyleExtractBox, content, m.termWidth, 2)
 }
 
 func (m progressModel) choiceView() string {
@@ -1032,7 +1024,7 @@ func (m progressModel) decisionView() string {
 		StyleDim.Render("Font :"),
 		StyleText.Render(ansi.Truncate(m.decisionAsset, maxLineW-10, "…")),
 	))
-	b.WriteString("  " + StyleText.Render("Font selesai didownload. Pasang sekarang atau nanti?") + "\n\n")
+	b.WriteString("  " + StyleText.Render("The font has finished downloading. Would you like to install it now or later?") + "\n\n")
 
 	now := "   " + StyleText.Render("Install Now")
 	later := "   " + StyleText.Render("Later")

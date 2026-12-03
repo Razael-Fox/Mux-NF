@@ -11,18 +11,6 @@ import (
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
 )
 
-func TestRenderGlowTextPreservesPlainText(t *testing.T) {
-	text := "Downloading..."
-	for _, frame := range []int{0, 5, 12, 30, 60, 200, 2000} {
-		if got := ansi.Strip(renderGlowText(text, frame)); got != text {
-			t.Fatalf("frame %d changed the text: %q", frame, got)
-		}
-	}
-	if got := renderGlowText("", 3); got != "" {
-		t.Fatalf("expected empty output for empty text, got %q", got)
-	}
-}
-
 func TestGlowIntensityFadesBehindHead(t *testing.T) {
 	head := 8
 	trail := glowTrailWidth

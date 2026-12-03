@@ -113,7 +113,7 @@ func TestDecisionEventBlocksQueue(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("must not request next event while blocked on decision")
 	}
-	if !strings.Contains(m.View(), "Pasang sekarang atau nanti") {
+	if !strings.Contains(m.View(), "install it now or later") {
 		t.Fatalf("decision view missing prompt:\n%s", m.View())
 	}
 }

@@ -173,19 +173,3 @@ func renderWrappedBox(style lipgloss.Style, text string, termWidth, indent int) 
 	}
 	return strings.Join(lines, "\n")
 }
-
-// renderTitledBox renders pre-formatted multi-line content inside its own
-// bordered container, indented to align with the rest of the screen.
-func renderTitledBox(style lipgloss.Style, content string, termWidth, indent int) string {
-	boxWidth := termWidth - (indent * 2)
-	if boxWidth < 24 {
-		boxWidth = 24
-	}
-	rendered := style.Width(boxWidth - 2).Render(content)
-	prefix := strings.Repeat(" ", indent)
-	lines := strings.Split(rendered, "\n")
-	for i, line := range lines {
-		lines[i] = prefix + line
-	}
-	return strings.Join(lines, "\n")
-}

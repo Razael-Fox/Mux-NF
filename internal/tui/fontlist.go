@@ -75,8 +75,9 @@ func (m *fontListModel) setSize(termWidth, termHeight int) {
 	}
 	m.search.Width = inputW
 
-	// Header(3) + blank(1) + Title(1) + blank(1) + SearchBox(3) + blank(1) + Footer(3) = 13 lines
-	avail := termHeight - 13
+	// Header(3) + blank(1) + Title(1) + blank(1) + SearchBox(3) + blank(1) + Footer(4) = 14 lines
+	// (footer may wrap to two lines; it is never truncated).
+	avail := termHeight - 14
 	if avail < 4 {
 		avail = 4
 	}
@@ -358,12 +359,16 @@ func (m fontListModel) View() string {
 	helpText := "[↑↓] Navigate • [Enter] Select • [/] Search • [Esc] Back"
 	if m.multiSelect {
 		if len(m.selected) > 0 {
-			helpText = fmt.Sprintf("[Space] Toggle • [Enter] Install %d selected • [/] Search • [Esc] Back", len(m.selected))
+			helpText = fmt.Sprintf("[Space] Toggle • [Enter] Install %d • [/] Search • [Esc] Back", len(m.selected))
 		} else {
 			helpText = "[↑↓] Navigate • [Enter] Install • [Space] Mark • [/] Search • [Esc] Back"
 		}
 	}
-	b.WriteString("  " + StyleDim.Render(ansi.Truncate(helpText, maxLineW, "…")))
+	// Wrap (don't truncate) so no navigation key is ever cut off.
+	wrapped := ansi.Wrap(helpText, maxLineW, " ")
+	for _, line := range strings.Split(wrapped, "\n") {
+		b.WriteString("  " + StyleDim.Render(line) + "\n")
+	}
 
 	return b.String()
 }

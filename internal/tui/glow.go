@@ -99,13 +99,6 @@ func isDownloadingStatus(status string) bool {
 	return strings.HasPrefix(status, "Downloading")
 }
 
-// renderGlowText paints text with a glowing highlight that sweeps from left to
-// right. Behind the highlight the color fades back to the dim base, producing a
-// transparent fade-out trail as it moves.
-func renderGlowText(text string, frame int) string {
-	return renderSweep(text, frame, statusThemes[statusDownloading], false)
-}
-
 // renderStatusText renders text with the animation matching a status kind.
 // Unknown kinds fall back to the downloading comet style.
 func renderStatusText(kind statusKind, text string, frame int) string {

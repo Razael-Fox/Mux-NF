@@ -8,8 +8,7 @@ import (
 
 // AppConfig represents the persisted user profile backup.
 type AppConfig struct {
-	ActiveProfile *string  `json:"activeProfile"`
-	CachedFonts   []string `json:"cachedFonts"`
+	CachedFonts []string `json:"cachedFonts"`
 }
 
 // Save writes the profile configuration to disk as formatted JSON.
