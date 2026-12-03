@@ -1,98 +1,31 @@
 "use client";
 
-import React, { useState } from 'react';
-import { ShieldCheck, Bolt, Palette, Save, Copy, Globe } from 'reicon-react';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { useState } from 'react';
+import { ShieldCheck, Bolt, Palette, Save } from 'reicon-react';
+import { buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { LangToggle } from '@/components/lang-toggle';
+import { CopyButton } from '@/components/copy-button';
+import { dict, type Lang } from '@/lib/i18n';
+import { INSTALL_CMD, GITHUB_URL, GITHUB_AUTHOR_URL, VERSION } from '@/lib/site';
 
-const INSTALL_CMD = 'curl -fsSL https://mux-nf.razael-fox.my.id/install | bash';
-const GITHUB_URL = 'https://github.com/Razael-Fox/Mux-NF';
-const VERSION = '2.0.0';
-
-const dict = {
-  en: {
-    navFeat: "Features",
-    navInst: "Installation",
-    heroTitleA: "Level up your ",
-    heroTitleB: "Terminal",
-    heroTitleC: " Experience.",
-    heroSub: "Blazing-fast interactive CLI Nerd Font manager for Termux, macOS, and Linux. Single native binary, written in Go with the Charmbracelet TUI ecosystem. Tokyo Night aesthetic.",
-    btnInstall: "Start Installation",
-    btnFeat: "Explore Features",
-    termVer: "Version",
-    termStatus: "Modern • Animated • Interactive",
-    termMenu: "Main Menu:",
-    termOpt1: "❯ Install New Fonts",
-    termOpt2: "  Switch Active Font",
-    termOpt3: "  View Logs",
-    termOpt4: "  Backup Profile",
-    termOpt5: "  Restore Profile",
-    termOpt6: "  Clear Cache",
-    termOpt7: "  Exit",
-    featTitleA: "Core ",
-    featTitleB: "Advantages",
-    featSub: "A memory-safe, single-binary Go app designed to run lightning-fast without sacrificing stability on mobile OS.",
-    feat1: "Anti-OOM",
-    feat1Desc: "Memory-safe streaming: archives download to a .part file, then extract only .ttf/.otf via archive/zip. Never fully loaded into RAM.",
-    feat2: "Async Extraction",
-    feat2Desc: "Extracts hundreds of massive zip files in the background without freezing TUI animations, with live progress.",
-    feat3: "Premium UI",
-    feat3Desc: "Tokyo Night + Bubbletea alternate-screen TUI, searchable multi-select, dynamic navigation, smooth animated progress.",
-    feat4: "Smart Caching",
-    feat4Desc: "Switch fonts anytime instantly from local cache, offline fallback to cached archives, no internet quota wasted.",
-    instTitleA: "One Command, ",
-    instTitleB: "Thousands of Fonts",
-    instSub: "No manual installation needed. Just run this command in your Termux, macOS, or Linux terminal.",
-    instNote: "✨ Auto-detects your platform, downloads a prebuilt binary, adds it to your PATH. No Node.js runtime, no Go, no git needed.",
-    copy: "Copy",
-    footerA: "Built with ",
-    footerB: " by ",
-    footerC: "Mux-NF © 2026. MIT licensed."
-  },
-  id: {
-    navFeat: "Fitur",
-    navInst: "Instalasi",
-    heroTitleA: "Tingkatkan Pengalaman ",
-    heroTitleB: "Terminal",
-    heroTitleC: " Anda.",
-    heroSub: "Manajer Nerd Font CLI interaktif super cepat untuk Termux, macOS, dan Linux. Single binary native, ditulis dalam Go dengan ekosistem TUI Charmbracelet. Aesthetic Tokyo Night.",
-    btnInstall: "Mulai Instalasi",
-    btnFeat: "Jelajahi Fitur",
-    termVer: "Versi",
-    termStatus: "Modern • Animated • Interactive",
-    termMenu: "Menu Utama:",
-    termOpt1: "❯ Instal Font Baru",
-    termOpt2: "  Ganti Font Aktif",
-    termOpt3: "  Lihat Log",
-    termOpt4: "  Backup Profil",
-    termOpt5: "  Pulihkan Profil",
-    termOpt6: "  Bersihkan Cache",
-    termOpt7: "  Keluar",
-    featTitleA: "Keunggulan ",
-    featTitleB: "Utama",
-    featSub: "Aplikasi Go single-binary memory-safe yang dirancang secepat kilat tanpa mengorbankan stabilitas di OS seluler.",
-    feat1: "Anti-OOM",
-    feat1Desc: "Streaming memory-safe: arsip diunduh ke file .part, lalu ekstrak hanya .ttf/.otf via archive/zip. Tidak pernah dimuat penuh ke RAM.",
-    feat2: "Ekstraksi Async",
-    feat2Desc: "Mengekstrak ratusan file zip raksasa di background tanpa membekukan animasi TUI, dengan progress langsung.",
-    feat3: "Premium UI",
-    feat3Desc: "TUI alternate-screen Tokyo Night + Bubbletea, multi-select searchable, navigasi dinamis, progress animasi halus.",
-    feat4: "Smart Caching",
-    feat4Desc: "Ganti font kapan saja secara instan dari cache lokal, fallback offline ke arsip cache, tidak membuang kuota internet.",
-    instTitleA: "Satu Perintah, ",
-    instTitleB: "Ribuan Font",
-    instSub: "Tidak perlu instalasi manual. Cukup jalankan perintah ini di terminal Termux, macOS, atau Linux kamu.",
-    instNote: "✨ Deteksi platform otomatis, unduh binary prebuilt, tambahkan ke PATH. Tidak perlu runtime Node.js, Go, atau git.",
-    copy: "Salin",
-    footerA: "Dibuat dengan ",
-    footerB: " oleh ",
-    footerC: "Mux-NF © 2026. Lisensi MIT."
-  }
-};
+const FEATURE_META = [
+  { Icon: ShieldCheck, color: '#7aa2f7' },
+  { Icon: Bolt, color: '#e0af68' },
+  { Icon: Palette, color: '#bb9af7' },
+  { Icon: Save, color: '#9ece6a' },
+];
 
 export default function Home() {
-  const [lang, setLang] = useState<'en' | 'id'>('en');
+  const [lang, setLang] = useState<Lang>('en');
   const t = dict[lang];
+
+  const features = [
+    { title: t.feat1, desc: t.feat1Desc },
+    { title: t.feat2, desc: t.feat2Desc },
+    { title: t.feat3, desc: t.feat3Desc },
+    { title: t.feat4, desc: t.feat4Desc },
+  ];
 
   return (
     <div className="min-h-screen bg-background text-foreground font-sans selection:bg-primary selection:text-primary-foreground relative overflow-x-hidden">
@@ -113,17 +46,7 @@ export default function Home() {
           <ul className="flex space-x-3 sm:space-x-6 lg:space-x-8 items-center text-xs sm:text-sm font-medium">
             <li className="hidden md:block"><a href="#features" className="hover:text-[#7aa2f7] transition-colors">{t.navFeat}</a></li>
             <li className="hidden md:block"><a href="#installation" className="hover:text-[#7aa2f7] transition-colors">{t.navInst}</a></li>
-            <li>
-              <Button
-                variant="ghost"
-                onClick={() => setLang(lang === 'en' ? 'id' : 'en')}
-                className="flex items-center gap-1.5 h-11 px-3"
-                title="Toggle Language"
-              >
-                <Globe size={16} aria-hidden="true" />
-                <span className="uppercase font-bold">{lang}</span>
-              </Button>
-            </li>
+            <li><LangToggle lang={lang} onChange={setLang} /></li>
             <li>
               <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", className: "font-bold h-11 px-4" })}>
                 GitHub
@@ -168,7 +91,7 @@ export default function Home() {
                 <div className="mx-auto text-[10px] sm:text-xs font-mono text-[#565f89]">user@termux:~</div>
               </div>
               {/* Terminal Window Body */}
-              <div className="p-4 sm:p-5 font-mono text-[11px] sm:text-sm leading-relaxed overflow-x-auto scrollbar-hide">
+              <div className="p-4 sm:p-5 font-mono text-[11px] sm:text-sm leading-relaxed overflow-x-auto">
                 <p><span className="text-[#9ece6a]">user@termux</span> <span className="text-[#7aa2f7]">~</span> $ mux-nf</p>
                 <div className="mt-3 sm:mt-4">
                   <pre className="text-[#7dcfff] font-bold leading-tight text-[8px] sm:text-xs md:text-sm">
@@ -205,18 +128,16 @@ export default function Home() {
           </div>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-            {[
-              { icon: <ShieldCheck size={32} aria-hidden="true" className="text-[#7aa2f7] sm:w-10 sm:h-10" />, title: t.feat1, desc: t.feat1Desc },
-              { icon: <Bolt size={32} aria-hidden="true" className="text-[#e0af68] sm:w-10 sm:h-10" />, title: t.feat2, desc: t.feat2Desc },
-              { icon: <Palette size={32} aria-hidden="true" className="text-[#bb9af7] sm:w-10 sm:h-10" />, title: t.feat3, desc: t.feat3Desc },
-              { icon: <Save size={32} aria-hidden="true" className="text-[#9ece6a] sm:w-10 sm:h-10" />, title: t.feat4, desc: t.feat4Desc }
-            ].map((f, i) => (
-              <Card key={i} className="bg-white/5 border-white/5 p-6 sm:p-8 hover:bg-white/10 hover:-translate-y-1 sm:hover:-translate-y-2 transition-[transform,background-color] duration-300 backdrop-blur-sm group">
-                <div className="mb-4 sm:mb-6 transform group-hover:scale-110 transition-transform">{f.icon}</div>
-                <h3 className="text-lg sm:text-xl font-bold mb-2 sm:mb-3 text-white">{f.title}</h3>
-                <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">{f.desc}</p>
-              </Card>
-            ))}
+            {features.map((f, i) => {
+              const { Icon, color } = FEATURE_META[i];
+              return (
+                <Card key={f.title} className="bg-white/5 border-white/5 p-6 sm:p-8 hover:bg-white/10 hover:-translate-y-1 sm:hover:-translate-y-2 transition-[transform,background-color] duration-300 backdrop-blur-sm group">
+                  <div className="mb-4 sm:mb-6 transform group-hover:scale-110 transition-transform"><Icon size={32} aria-hidden="true" color={color} className="sm:w-10 sm:h-10" /></div>
+                  <h3 className="text-lg sm:text-xl font-bold mb-2 sm:mb-3 text-white">{f.title}</h3>
+                  <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">{f.desc}</p>
+                </Card>
+              );
+            })}
           </div>
         </section>
 
@@ -235,13 +156,7 @@ export default function Home() {
                 <span className="text-[#565f89] select-none mr-2 sm:mr-3">$</span>
                 {INSTALL_CMD}
               </code>
-              <Button
-                variant="secondary"
-                onClick={() => navigator.clipboard.writeText(INSTALL_CMD)}
-                className="w-full sm:w-auto font-sans shrink-0 h-11"
-              >
-                <Copy size={16} aria-hidden="true" /> {t.copy}
-              </Button>
+              <CopyButton command={INSTALL_CMD} label={t.copy} />
             </div>
             <p className="text-center text-xs sm:text-sm text-[#565f89] mt-5 sm:mt-6 font-medium">{t.instNote}</p>
           </Card>
@@ -251,7 +166,7 @@ export default function Home() {
 
       <footer className="border-t border-white/5 py-8 sm:py-10 mt-6 sm:mt-10 text-center text-[#565f89] text-xs sm:text-sm">
         <p className="mb-2">
-          {t.footerA} <a href="https://go.dev/" target="_blank" rel="noreferrer" className="text-[#7dcfff] hover:text-[#7aa2f7] hover:underline transition-colors font-semibold">Go</a> + <a href="https://charm.sh/" target="_blank" rel="noreferrer" className="text-[#bb9af7] hover:text-[#7dcfff] hover:underline transition-colors font-semibold">Charmbracelet</a>{t.footerB}<a href="https://github.com/Razael-Fox" target="_blank" rel="noreferrer" className="text-white hover:text-[#7aa2f7] hover:underline transition-colors font-bold">Razael</a>.
+          {t.footerA} <a href="https://go.dev/" target="_blank" rel="noreferrer" className="text-[#7dcfff] hover:text-[#7aa2f7] hover:underline transition-colors font-semibold">Go</a> + <a href="https://charm.sh/" target="_blank" rel="noreferrer" className="text-[#bb9af7] hover:text-[#7dcfff] hover:underline transition-colors font-semibold">Charmbracelet</a>{t.footerB}<a href={GITHUB_AUTHOR_URL} target="_blank" rel="noreferrer" className="text-white hover:text-[#7aa2f7] hover:underline transition-colors font-bold">Razael</a>.
         </p>
         <p>{t.footerC}</p>
       </footer>
