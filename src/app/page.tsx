@@ -117,7 +117,7 @@ export default function Home() {
               <Button
                 variant="ghost"
                 onClick={() => setLang(lang === 'en' ? 'id' : 'en')}
-                className="flex items-center gap-1.5"
+                className="flex items-center gap-1.5 h-11 px-3"
                 title="Toggle Language"
               >
                 <Globe size={16} aria-hidden="true" />
@@ -125,7 +125,7 @@ export default function Home() {
               </Button>
             </li>
             <li>
-              <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", className: "font-bold" })}>
+              <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", className: "font-bold h-11 px-4" })}>
                 GitHub
               </a>
             </li>
@@ -145,10 +145,10 @@ export default function Home() {
               {t.heroSub}
             </p>
             <div className="flex flex-col sm:flex-row flex-wrap gap-4 pt-2 sm:pt-4 justify-center lg:justify-start">
-              <a href="#installation" className={buttonVariants({ className: "font-bold shadow-[0_0_20px_rgba(122,162,247,0.3)]" })}>
+              <a href="#installation" className={buttonVariants({ className: "font-bold h-11 px-6 sm:px-8 shadow-[0_0_20px_rgba(122,162,247,0.3)]" })}>
                 {t.btnInstall}
               </a>
-              <a href="#features" className={buttonVariants({ variant: "secondary", className: "font-medium" })}>
+              <a href="#features" className={buttonVariants({ variant: "secondary", className: "font-medium h-11 px-6" })}>
                 {t.btnFeat}
               </a>
             </div>
@@ -238,7 +238,7 @@ export default function Home() {
               <Button
                 variant="secondary"
                 onClick={() => navigator.clipboard.writeText(INSTALL_CMD)}
-                className="w-full sm:w-auto font-sans shrink-0"
+                className="w-full sm:w-auto font-sans shrink-0 h-11"
               >
                 <Copy size={16} aria-hidden="true" /> {t.copy}
               </Button>

@@ -88,6 +88,13 @@ html {
   color-scheme: dark;
 }
 
+/* Touch interaction */
+[data-slot="button"],
+a[class] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   scroll-behavior: smooth;
   overflow-x: hidden;
