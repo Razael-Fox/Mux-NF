@@ -6,8 +6,9 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { LangToggle } from '@/components/lang-toggle';
 import { CopyButton } from '@/components/copy-button';
+import { CliPlayground } from '@/components/cli-playground';
 import { dict, type Lang } from '@/lib/i18n';
-import { INSTALL_CMD, GITHUB_URL, GITHUB_AUTHOR_URL, VERSION } from '@/lib/site';
+import { INSTALL_CMD, GITHUB_URL, GITHUB_AUTHOR_URL } from '@/lib/site';
 import { REAL_INSTALL } from '@/lib/transcripts';
 
 const FEATURE_META = [
@@ -82,24 +83,8 @@ export default function Home() {
           <div className="relative group w-full max-w-full sm:max-w-lg mx-auto mt-8 lg:mt-0 lg:ml-auto">
             <div className="absolute -inset-1 bg-gradient-to-r from-[#7aa2f7] to-[#bb9af7] rounded-xl blur opacity-25 group-hover:opacity-40 transition duration-1000"></div>
             <div className="relative bg-card border border-white/10 rounded-xl overflow-hidden shadow-2xl">
-              {/* Real TUI recreation — captured verbatim from mux-nf v2.0.0 (termux/arm64) */}
-              <div className="p-4 sm:p-5 font-mono text-[11px] sm:text-sm leading-relaxed overflow-x-auto">
-                <div className="rounded-md border border-[#292e42] p-3 sm:p-4 min-w-0">
-                  <div className="flex items-center justify-between gap-4 border-b border-[#292e42] pb-2 mb-3">
-                    <span className="truncate"><span className="nf" aria-hidden="true">{'\uF17B'}</span> <span className="font-bold">Mux-NF</span> <span className="text-[#9ece6a]">v{VERSION}</span></span>
-                    <span className="whitespace-nowrap"><span className="text-[#565f89]">Termux</span> │ <span className="text-[#9ece6a]">online</span></span>
-                  </div>
-                  <p className="font-bold mb-2">Main Menu</p>
-                  <p className="text-[#7dcfff] font-bold">❯  Install New Fonts</p>
-                  <p className="text-foreground">   Switch Active Font</p>
-                  <p className="text-foreground">   View Logs</p>
-                  <p className="text-foreground">   Backup Profile</p>
-                  <p className="text-foreground">   Restore Profile</p>
-                  <p className="text-foreground">   Clear Cache</p>
-                  <p className="text-foreground">   Exit</p>
-                  <p className="text-[#565f89] mt-3">[↑↓] Navigate  •  [Enter] Select</p>
-                </div>
-              </div>
+              {/* Interactive recreation — faithful real TUI strings; not the native binary */}
+              <div className="p-4 sm:p-5 overflow-x-auto"><CliPlayground /></div>
             </div>
           </div>
         </section>
