@@ -299,7 +299,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		origin := m.screen
 		m.progress = newProgressModel(m.cfg, msg.fonts, m.width, m.height)
-		// Penambahan UI #1 applies when installing fonts; Penambahan UI #3
+		// install-now-or-later applies when installing fonts; Termux font-file search
 		// Termux file picker applies on the install flow (and Switch, when a
 		// cached archive has several faces). Dynamic per origin screen.
 		m.progress.askInstallConfirm = origin == screenInstallSelect
@@ -312,7 +312,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.goBack()
 			return m, nil
 		}
-		// Restore Profile has its own handler (Pembaruan Sistem #2).
+		// Restore Profile has its own handler (restore profile handler).
 		if m.screen == screenRestoreConfirm {
 			cmd := m.startRestore()
 			return m, cmd
@@ -400,7 +400,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					DownloadURL: github.DirectDownloadBase + name,
 				})
 			}
-			// Restore Profile Menu: confirm before restoring (Pembaruan Sistem #2).
+			// Restore Profile Menu: confirm before restoring (restore profile handler).
 			m.pendingRestore = toRestore
 			m.confirm = newConfirmModel(fmt.Sprintf("Restore %d cached font(s) from profile?", len(toRestore)), m.width)
 			m.navigateTo(screenRestoreConfirm)

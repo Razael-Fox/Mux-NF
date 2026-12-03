@@ -30,7 +30,7 @@ type fontListModel struct {
 	termWidth  int
 	search     textinput.Model
 	// searchActive controls whether the search component is shown/focused.
-	// Hidden by default; reveal with the "/" keybind (Penambahan UI #2).
+	// Hidden by default; reveal with the "/" keybind (search keybind).
 	searchActive bool
 }
 

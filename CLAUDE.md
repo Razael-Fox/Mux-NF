@@ -19,3 +19,8 @@ Mux-NF is a Next-Generation Interactive CLI Nerd Font Manager for Termux, macOS,
 - Bump rules: **PATCH** for backwards-compatible fixes, **MINOR** for backwards-compatible features, **MAJOR** for breaking changes.
 - Releases are created by `.github/workflows/release.yml`. Only pushes to **`main`** produce stable `vX.Y.Z` (latest); other branches produce `vX.Y.Z-beta.<sha>` **pre-releases**. A new stable release on `main` needs a `VERSION` number not already used as a tag.
 - Version numbers and tags are append-only; don't delete/rewrite a tag to reuse a version. Changelogs are auto-generated from commit messages + commit-hash links; keep commits clear.
+
+## Language
+
+- **Everything inside this repository must be in English**: source code, code comments, commit messages, Markdown documentation, and any other files. Do not use any other language inside the repository.
+- The only exception is **responses to the user during a work session**, which may use the user's language. This restriction applies to what is written into the repository, not to chat replies.

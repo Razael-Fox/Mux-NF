@@ -87,7 +87,7 @@ type progressModel struct {
 	decisionCh chan bool
 	cancel     context.CancelFunc
 
-	// askInstallConfirm enables Penambahan UI #1 (install now / later).
+	// askInstallConfirm enables install-now-or-later (install now / later).
 	askInstallConfirm bool
 	// askFileChoice enables the Termux font-file picker after the user chooses
 	// to install now. Restore-profile batches disable it.
@@ -95,7 +95,7 @@ type progressModel struct {
 
 	panel []panelEntry
 
-	// Penambahan UI #1: install-now-or-later confirmation.
+	// install-now-or-later: install-now-or-later confirmation.
 	deciding       bool
 	decisionAsset  string
 	decisionCursor int
@@ -277,7 +277,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 			}
 		}
 
-		// Penambahan UI #1: the font is ready; ask whether to install now or
+		// install-now-or-later: the font is ready; ask whether to install now or
 		// later. No Termux font-file question is asked before this.
 		installNow := true
 		if askInstallConfirm {
@@ -614,7 +614,7 @@ func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) 
 	return m, nil
 }
 
-// handleDecisionKey handles Penambahan UI #1: install now or later.
+// handleDecisionKey handles install-now-or-later: install now or later.
 func (m progressModel) handleDecisionKey(msg tea.KeyMsg) (progressModel, tea.Cmd) {
 	switch msg.String() {
 	case "left", "h", "right", "l", "tab", "up", "k", "down", "j":
@@ -1011,7 +1011,7 @@ func (m progressModel) choiceView() string {
 	return b.String()
 }
 
-// decisionView renders Penambahan UI #1: install now or later.
+// decisionView renders install-now-or-later: install now or later.
 func (m progressModel) decisionView() string {
 	var b strings.Builder
 	maxLineW := m.termWidth - 4

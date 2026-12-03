@@ -13,7 +13,7 @@ import (
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
 )
 
-// --- Penambahan UI #2: search hidden by default, revealed with keybind ---
+// --- search keybind: search hidden by default, revealed with keybind ---
 
 func TestFontListSearchHiddenByDefaultAndKeybind(t *testing.T) {
 	fonts := []github.FontAsset{{Name: "FiraCode.zip"}, {Name: "Hack.zip"}}
@@ -52,7 +52,7 @@ func TestFontListSearchHiddenByDefaultAndKeybind(t *testing.T) {
 	}
 }
 
-// --- Penambahan UI #1: install now or later ---
+// --- install-now-or-later: install now or later ---
 
 func TestDecisionKeySendsInstallChoice(t *testing.T) {
 	m := newProgressModel(platform.Config{}, []github.FontAsset{{Name: "FiraCode.zip"}}, 80, 24)
@@ -118,7 +118,7 @@ func TestDecisionEventBlocksQueue(t *testing.T) {
 	}
 }
 
-// --- Penambahan UI #3 + search on Termux font-file picker ---
+// --- Termux font-file search + search on Termux font-file picker ---
 
 func TestChoiceSearchFiltersAndHandlesNoMatch(t *testing.T) {
 	m := newProgressModel(platform.Config{Platform: platform.Termux}, []github.FontAsset{{Name: "FiraCode.zip"}}, 80, 24)
@@ -172,7 +172,7 @@ func TestChoiceSearchFiltersAndHandlesNoMatch(t *testing.T) {
 	}
 }
 
-// --- Pembaruan Sistem #1: batch ordering ---
+// --- batch ordering: batch ordering ---
 
 func TestInstallFlowFlagsPerOrigin(t *testing.T) {
 	cfg := platform.Config{Platform: platform.Termux, CacheDir: t.TempDir()}
@@ -198,7 +198,7 @@ func TestInstallFlowFlagsPerOrigin(t *testing.T) {
 	app2.progress.stop()
 }
 
-// --- Pembaruan Sistem #2: restore profile handler ---
+// --- restore profile handler: restore profile handler ---
 
 func TestRestoreProfileHandler(t *testing.T) {
 	dir := t.TempDir()
@@ -222,7 +222,7 @@ func TestRestoreProfileHandler(t *testing.T) {
 		t.Fatalf("confirmed restore should process, got %d", app.screen)
 	}
 	if app.progress.askFileChoice {
-		t.Fatal("restore must NOT ask which ttf/otf (Pembaruan Sistem #2)")
+		t.Fatal("restore must NOT ask which ttf/otf (restore profile handler)")
 	}
 	if app.progress.askInstallConfirm {
 		t.Fatal("restore handler should not double-ask per font")
@@ -232,7 +232,7 @@ func TestRestoreProfileHandler(t *testing.T) {
 	}
 }
 
-// --- Koreksi Kecil: navigation tips use [] ---
+// --- minor corrections: navigation tips use [] ---
 
 func TestNavigationTipsBracketized(t *testing.T) {
 	app := NewApp(platform.Config{}, "2.0.0")

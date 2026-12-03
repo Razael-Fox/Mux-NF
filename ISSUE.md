@@ -1,48 +1,48 @@
-## 🔄 Proposal: Rewrite Mux-NF dari TypeScript/Node.js ke Go
+## 🔄 Proposal: Rewrite Mux-NF from TypeScript/Node.js to Go
 
 **Type:** `enhancement` `refactor` `performance`
 
 ---
 
-## 📋 Latar Belakang
+## 📋 Background
 
-Mux-NF saat ini ditulis menggunakan **TypeScript + React Ink** dan berjalan di atas Node.js runtime. Setelah analisis mendalam terhadap codebase, ditemukan sejumlah bottleneck performa yang bersifat struktural — artinya tidak bisa diselesaikan hanya dengan patch kecil, melainkan berakar pada pilihan runtime itu sendiri.
+Mux-NF is currently written in **TypeScript + React Ink** and runs on the Node.js runtime. After deep analysis of the codebase, several structural performance bottlenecks were found — meaning they can't be solved with a small patch but are rooted in the runtime choice itself.
 
-Proposal ini mengusulkan penulisan ulang penuh ke **Go**, menggunakan ekosistem TUI **Charmbracelet** (Bubbletea + Bubbles + Lipgloss).
-
----
-
-## 🐛 Masalah yang Ada Sekarang
-
-- **Startup lambat** (~300–400ms) hanya karena booting Node.js runtime
-- **RAM boros** (~60MB+ idle) karena V8 engine dan React reconciler
-- **`node_modules`** berukuran ratusan MB — masalah nyata di Termux
-- **Blocking I/O** di beberapa fungsi kritis (`findFilesRecursively`, logger, configurator)
-- **Workaround cooling period** 3 detik antar-install font sebagai pengganti memory management yang proper
-- **DNS check ganda** sebelum fetch menambah latency 100–500ms di jaringan lambat
-- Tidak ada single binary — pengguna harus install Node.js + npm terlebih dahulu
+This proposal suggests a full rewrite to **Go**, using the **Charmbracelet** TUI ecosystem (**Bubbletea + Bubbles + Lipgloss**).
 
 ---
 
-## ✅ Target Setelah Rewrite
+## 🐛 Current Problems
 
-| Metrik | Sekarang (Node.js) | Target (Go) |
+- **Slow startup** (~300–400ms) just from booting the Node.js runtime
+- **High RAM usage** (~60MB+ idle) because of the V8 engine and React reconciler
+- **`node_modules`** hundreds of MB in size — a real problem on Termux
+- **Blocking I/O** in several critical functions (`findFilesRecursively`, logger, configurator)
+- **3-second cooling-period workaround** between installs instead of proper memory management
+- **Double DNS check** before fetching adds 100–500ms latency on slow networks
+- **No single binary** — users must install Node.js + npm first
+
+---
+
+## ✅ Target After Rewrite
+
+| Metric | Now (Node.js) | Target (Go) |
 |---|---|---|
 | Startup time | ~350ms | <10ms |
 | RAM idle | ~65MB | ~10MB |
-| Ukuran distribusi | ~150MB (dengan node_modules) | ~6MB (single binary) |
-| Dependency runtime | Node.js v18+ | Tidak ada |
-| Install di Termux | `npm install -g` | Satu file binary |
+| Distribution size | ~150MB (with node_modules) | ~6MB (single binary) |
+| Runtime dependency | Node.js v18+ | None |
+| Install on Termux | `npm install -g` | Single file binary |
 
 ---
 
-## 🛠️ Stack Teknis Go
+## 🛠️ Go Tech Stack
 
-| Kebutuhan | Library |
+| Need | Library |
 |---|---|
 | TUI Framework | [`bubbletea`](https://github.com/charmbracelet/bubbletea) |
-| Komponen UI siap pakai | [`bubbles`](https://github.com/charmbracelet/bubbles) |
-| Styling & warna | [`lipgloss`](https://github.com/charmbracelet/lipgloss) |
+| Ready-made UI components | [`bubbles`](https://github.com/charmbracelet/bubbles) |
+| Styling & color | [`lipgloss`](https://github.com/charmbracelet/lipgloss) |
 | HTTP Client | `net/http` (stdlib) |
 | ZIP Extraction | `archive/zip` (stdlib) |
 | Cross-compile | `GOOS=linux GOARCH=arm64 go build` |
@@ -51,23 +51,23 @@ Proposal ini mengusulkan penulisan ulang penuh ke **Go**, menggunakan ekosistem 
 
 ## 🎨 TUI Design
 
-### Struktur Layar
+### Screen Structure
 
-Semua screen berjalan di **alternate screen buffer** (`\x1b[?1049h`) — sama seperti implementasi saat ini, sehingga terminal pengguna tidak terkotori output.
+All screens run in an **alternate screen buffer** (`\x1b[?1049h`) — same as the current implementation, so the user's terminal isn't polluted with output.
 
 ---
 
-### Screen 1 — Header (Global, selalu tampil)
+### Screen 1 — Header (Global, always shown)
 
 ```
 ╭──────────────────────────────────────────────────╮
-│  󰊧  Mux-NF  v2.0.0          Termux │ online   │
+│   Mux-NF  v2.0.0          Termux │ online   │
 ╰──────────────────────────────────────────────────╯
 ```
 
-- Icon Nerd Font di judul (sama seperti sekarang)
-- Badge platform dan status koneksi internet di kanan
-- Warna: Tokyo Night theme (`#7aa2f7` primary, `#bb9af7` secondary)
+- Nerd Font icon in the title (same as now)
+- Platform badge and internet status badge on the right
+- Color: Tokyo Night theme (`#7aa2f7` primary, `#bb9af7` secondary)
 
 ---
 
@@ -84,12 +84,12 @@ Semua screen berjalan di **alternate screen buffer** (`\x1b[?1049h`) — sama se
      Clear Cache
      Exit
 
-  ↑↓ Navigate  •  Enter Select
+   ↑↓ Navigate  •  Enter Select
 ```
 
-- Navigasi dengan arrow key
-- Cursor `❯` berwarna accent
-- Item yang dipilih di-highlight
+- Navigate with arrow keys
+- Accent-colored cursor `❯`
+- Selected item highlighted
 
 ---
 
@@ -103,17 +103,17 @@ Semua screen berjalan di **alternate screen buffer** (`\x1b[?1049h`) — sama se
   ╰──────────────────────────╯
 
   ❯ ○  FiraCode.zip           (cached) ✓
-    ○  FiraMono.zip
-    ○  FiraCode Nerd Font.zip
+     ○  FiraMono.zip
+     ○  FiraCode Nerd Font.zip
 
   Showing 1–3 of 3 results
   Space: Toggle  •  Enter: Confirm  •  Esc: Back
 ```
 
-- Real-time filter saat mengetik
-- Multi-select dengan toggle `○` / `●`
-- Item cached ditandai warna hijau + ` ✓`
-- Scroll virtual untuk daftar panjang
+- Real-time filter as you type
+- Multi-select toggle `○` / `●`
+- Cached items marked green + ` ✓`
+- Virtual scrolling for long lists
 
 ---
 
@@ -129,14 +129,14 @@ Semua screen berjalan di **alternate screen buffer** (`\x1b[?1049h`) — sama se
 
   ✓  NerdFontsSymbolsOnly.zip
   ✓  Hack.zip
-  …  FiraCode.zip              ← sedang diproses
+  …  FiraCode.zip              ← processing
   -  JetBrainsMono.zip
   -  Meslo.zip
 ```
 
-- Progress bar karakter unicode (`█` / `░`)
-- Daftar queue font dengan status per-item
-- Status: `✓` selesai, `✗` gagal, `…` sedang proses, `-` menunggu
+- Unicode block progress bar (`█` / `░`)
+- Font queue list with per-item status
+- Status: `✓` done, `✗` failed, `…` processing, `-` waiting
 
 ---
 
@@ -146,8 +146,8 @@ Semua screen berjalan di **alternate screen buffer** (`\x1b[?1049h`) — sama se
   ⠸  Fetching font list from GitHub...
 ```
 
-- Spinner animasi Braille `⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏`
-- Tersedia via `bubbles/spinner`
+- Braille spinner animation `⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏`
+- Provided via `bubbles/spinner`
 
 ---
 
@@ -160,16 +160,16 @@ Semua screen berjalan di **alternate screen buffer** (`\x1b[?1049h`) — sama se
   2026-11-30 23:00:04  Installed FiraCode.zip successfully.
   2026-11-30 23:01:12  Failed to download Hack.zip: timeout
 
-  ↑↓ Scroll
+   ↑↓ Scroll
 ```
 
 - Scrollable log viewer via `bubbles/viewport`
-- Timestamp per baris
-- Warna merah untuk error, hijau untuk sukses
+- Timestamp per line
+- Red for errors, green for success
 
 ---
 
-## 📁 Struktur Direktori Go (Rencana)
+## 📁 Go Directory Structure (Plan)
 
 ```
 Mux-NF/
@@ -180,18 +180,18 @@ Mux-NF/
 │   ├── tui/
 │   │   ├── app.go          # Root Bubbletea model
 │   │   ├── menu.go         # Main menu screen
-│   │   ├── fontlist.go     # Searchable font list
+│   │   ├── fontlist.go     # Searchable + multi-select list
 │   │   ├── progress.go     # Download progress screen
 │   │   ├── logviewer.go    # Log viewer screen
 │   │   └── styles.go       # Lipgloss Tokyo Night theme
 │   ├── github/
-│   │   └── client.go       # Fetch font list dari GitHub API
+│   │   └── client.go       # Fetch font list from GitHub API
 │   ├── downloader/
 │   │   └── download.go     # Stream download + progress
 │   ├── installer/
 │   │   └── install.go      # ZIP extract + font copy
 │   └── platform/
-│       └── detect.go       # Deteksi Termux / macOS / Linux
+│       └── detect.go       # Termux / macOS / Linux detection
 ├── AGENTS.md
 ├── GEMINI.md
 └── README.md
@@ -199,30 +199,30 @@ Mux-NF/
 
 ---
 
-## 🗺️ Rencana Pengerjaan
+## 🗺️ Work Plan
 
-- [ ] Setup project Go (`go mod init`, struktur direktori)
-- [ ] Port `platform/detect.go` — deteksi Termux/macOS/Linux
+- [ ] Set up Go project (`go mod init`, directory structure)
+- [ ] Port `platform/detect.go` — Termux/macOS/Linux detection
 - [ ] Port `github/client.go` — fetch font list, offline fallback
-- [ ] Port `downloader/download.go` — streaming download dengan progress callback
+- [ ] Port `downloader/download.go` — streaming download with progress callback
 - [ ] Port `installer/install.go` — extract ZIP + copy font file
-- [ ] Implementasi TUI: `styles.go` (Tokyo Night theme via Lipgloss)
-- [ ] Implementasi TUI: `menu.go` (main menu dengan navigasi)
-- [ ] Implementasi TUI: `fontlist.go` (searchable + multi-select list)
-- [ ] Implementasi TUI: `progress.go` (download/install progress screen)
-- [ ] Implementasi TUI: `logviewer.go` (scrollable log viewer)
-- [ ] Implementasi TUI: `app.go` (root model, screen routing)
+- [ ] Implement TUI: `styles.go` (Tokyo Night theme via Lipgloss)
+- [ ] Implement TUI: `menu.go` (main menu with navigation)
+- [ ] Implement TUI: `fontlist.go` (searchable + multi-select)
+- [ ] Implement TUI: `progress.go` (download/install progress screen)
+- [ ] Implement TUI: `logviewer.go` (scrollable log viewer)
+- [ ] Implement TUI: `app.go` (root model, screen routing)
 - [ ] CLI args (non-interactive mode: `mux-nf --install FiraCode`)
-- [ ] Cross-compile untuk `linux/arm64` (Termux), `linux/amd64`, `darwin/arm64`
-- [ ] Update `install.sh` untuk distribusi binary baru
+- [ ] Cross-compile for `linux/arm64` (Termux), `linux/amd64`, `darwin/arm64`
+- [ ] Update `install.sh` for binary distribution
 - [ ] Update `README.md`
 
 ---
 
-## 🔗 Referensi
+## 🔗 References
 
 - [Bubbletea — GitHub](https://github.com/charmbracelet/bubbletea)
-- [Bubbles — Komponen TUI siap pakai](https://github.com/charmbracelet/bubbles)
-- [Lipgloss — Styling terminal](https://github.com/charmbracelet/lipgloss)
+- [Bubbles — GitHub](https://github.com/charmbracelet/bubbles)
+- [Lipgloss — GitHub](https://github.com/charmbracelet/lipgloss)
 - [Tokyo Night Theme Colors](https://github.com/folke/tokyonight.nvim)
 - [Nerd Fonts GitHub Releases API](https://api.github.com/repos/ryanoasis/nerd-fonts/releases/latest)

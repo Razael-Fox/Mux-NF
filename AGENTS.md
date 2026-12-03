@@ -34,3 +34,8 @@ Welcome to the Mux-NF project. You are an AI Coding Agent assisting with the dev
 - Releases are created by `.github/workflows/release.yml`. Only pushes to **`main`** produce a stable `vX.Y.Z` (marked latest); pushes to any other branch produce `vX.Y.Z-beta.<sha>` **pre-releases**. A new stable release on `main` requires a `VERSION` number not already used as a tag — bump it.
 - Version numbers and release tags are append-only; never delete/rewrite a tag to reuse a version.
 - Release changelogs are auto-generated from commit messages with commit-hash links; keep commit messages clear and descriptive.
+
+## Language
+
+- **Everything inside this repository must be in English**: source code, code comments, commit messages, Markdown documentation, and any other files. Do not use any other language inside the repository.
+- The only exception is **responses to the user during a work session**, which may use the user's language. This restriction applies to what is written into the repository, not to chat replies.
