@@ -20,6 +20,16 @@ Mux-NF is a Next-Generation Interactive CLI Nerd Font Manager for Termux, macOS,
 - Releases are created by `.github/workflows/release.yml`. Only pushes to **`main`** produce stable `vX.Y.Z` (latest); other branches produce `vX.Y.Z-beta.<sha>` **pre-releases**. A new stable release on `main` needs a `VERSION` number not already used as a tag.
 - Version numbers and tags are append-only; don't delete/rewrite a tag to reuse a version. Changelogs are auto-generated from commit messages + commit-hash links; keep commits clear.
 
+### Version bumping policy (Option B)
+
+- **Option B: bump once per change, not per commit.** After a stable `vX.Y.Z` on `main`, `VERSION` must never be `X.Y.Z` again.
+- On a work branch (e.g. `v2`), **set `VERSION` once** (and keep `main.Version` in sync) to the next **unused** semver number *before starting* the change; **do not re-bump it for every commit** on that branch. Keep the version **unchanged** across all commits until you merge.
+- Choose the bump: **PATCH** `X.Y.(Z+1)`, **MINOR** `X.(Y+1).0`, **MAJOR** `(X+1).0.0` (rules above).
+- **Work-branch pushes** produce pre-releases `vX.Y.Z-beta.<sha>`; uniqueness comes from `<sha>`, not extra version bumps; pre-releases are not *latest*. **On merge to `main`** with `VERSION=X.Y.Z`, stable `vX.Y.Z` is produced; **don't bump again** until the next change.
+- Never delete/rewrite/reuse a tag or recreate a stable release; if a number is already used, move up to the next free one. `VERSION` change is a clear, separate commit (`chore: bump version to X.Y.Z`).
+- There is a `bump-version` skill (`.agents/skills/bump-version`) that applies this policy; use it when bumping/releasing.
+
+
 ## Language
 
 - **Everything inside this repository must be in English**: source code, code comments, commit messages, Markdown documentation, and any other files. Do not use any other language inside the repository.

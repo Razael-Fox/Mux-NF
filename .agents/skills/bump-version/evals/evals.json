@@ -1,0 +1,35 @@
+{
+  "skill_name": "bump-version",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "We're on branch v2 after v2.0.0 was released on main. I'm adding a backwards-compatible feature and have made 5 commits. What version should VERSION say and should I bump per commit?",
+      "expected_output": "Option B: set VERSION=2.1.0 (MINOR) once on v2 before commits, keep main.Version in sync, do NOT re-bump per commit; pushes produce v2.1.0-beta.<sha>; merge to main yields stable v2.1.0.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "I just fixed a bug that doesn't break anything. Current VERSION is 2.1.0 on main after releasing v2.1.0. What's the next version?",
+      "expected_output": "PATCH backwards-compatible fix -> bump to 2.1.1 on a work branch once; don't reuse 2.1.0; append-only; merge to main -> v2.1.1.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "I need to make a breaking change to the CLI. Current VERSION=2.1.0. Version?",
+      "expected_output": "MAJOR breaking change -> 3.0.0; next unused; keep VERSION+main.Version in sync; merge to main -> v3.0.0.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Can I delete the v2.1.0 tag and re-create it on a newer commit to fix the changelog?",
+      "expected_output": "No. Tags are append-only; never delete/rewrite a tag to reuse a version. Move up to the next free version or recreate only if explicitly requested while noting the tension.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "On branch v2, after setting VERSION=2.1.0, should every subsequent commit also update VERSION?",
+      "expected_output": "No. Option B = bump once per change, not per commit; pre-releases are uniquified by <sha>; keep version same until merged to main.",
+      "files": []
+    }
+  ]
+}
