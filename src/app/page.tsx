@@ -40,7 +40,7 @@ export default function Home() {
       <div className="absolute bottom-0 right-1/4 w-72 h-72 sm:w-96 sm:h-96 bg-[#bb9af7] rounded-full mix-blend-screen filter blur-[100px] sm:blur-[128px] opacity-20 animate-pulse" style={{ animationDelay: '2s' }}></div>
 
       {/* Navbar */}
-      <nav className="fixed w-full z-50 bg-background/70 backdrop-blur-lg border-b border-white/5">
+      <nav className="liquid-glass fixed w-full z-50 rounded-none border-x-0 border-t-0">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex justify-between items-center">
           <div className="text-lg sm:text-xl font-bold tracking-tight text-white">
             Mux-NF<span className="text-[#bb9af7]">.</span>
@@ -100,7 +100,7 @@ export default function Home() {
             {features.map((f, i) => {
               const { Icon, color } = FEATURE_META[i];
               return (
-                <Card key={f.title} className="bg-white/5 border-white/5 p-6 sm:p-8 hover:bg-white/10 hover:-translate-y-1 sm:hover:-translate-y-2 transition-[transform,background-color] duration-300 backdrop-blur-sm group">
+                <Card key={f.title} className="p-6 sm:p-8 hover:bg-white/10 hover:-translate-y-1 sm:hover:-translate-y-2 transition-[transform,background-color] duration-300 group">
                   <div className="mb-4 sm:mb-6 transform group-hover:scale-110 transition-transform"><Icon size={32} aria-hidden="true" color={color} className="sm:w-10 sm:h-10" /></div>
                   <h3 className="text-lg sm:text-xl font-bold mb-2 sm:mb-3 text-white">{f.title}</h3>
                   <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">{f.desc}</p>
@@ -112,7 +112,7 @@ export default function Home() {
 
         {/* Installation Section */}
         <section id="installation" className="scroll-mt-24 max-w-4xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
-          <Card className="bg-gradient-to-br from-background to-card border-white/10 p-6 sm:p-8 lg:p-12 rounded-2xl sm:rounded-3xl shadow-2xl relative overflow-hidden">
+          <Card className="p-6 sm:p-8 lg:p-12 rounded-2xl sm:rounded-3xl shadow-2xl relative overflow-hidden">
             <div className="absolute top-0 right-0 w-48 h-48 sm:w-64 sm:h-64 bg-[#7dcfff] rounded-full mix-blend-screen filter blur-[100px] sm:blur-[120px] opacity-10"></div>
 
             <div className="text-center">
