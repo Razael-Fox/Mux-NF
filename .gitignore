@@ -10,10 +10,12 @@ tmp_font/
 .DS_Store
 Thumbs.db
 
-# Test Files (if any were meant to be temporary)
+# Test Files
 test_*.sh
 
-# Node / TypeScript build artifacts
-node_modules/
+# Go build artifacts
+mux-nf
+mux-nf-*
+build/
+dist/
 temp
-
