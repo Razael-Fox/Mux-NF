@@ -10,7 +10,7 @@ Mux-NF is a Next-Generation Interactive CLI Nerd Font Manager for Termux, macOS,
 2. **Resource Management**: Pay critical attention to file system operations and memory limits. Mux-NF must run flawlessly on mobile OS environments (Termux) without OOM crashes during heavy font extractions. Stream downloads to disk and use `archive/zip`; never load whole archives into RAM.
 3. **Architectural Consistency**: Stick to the current stack (Go standard library; `net/http`; `archive/zip`; `os`/`os/exec`). Do not introduce external dependencies like external `unzip` binaries or heavy fetching libraries. Termux requires cgo for DNS.
 4. **Cross-Platform**: Works on Termux (Android), macOS, and Linux; respect distinct font installation directories and reload commands (`termux-reload-settings` vs `fc-cache -f`).
-5. **Documentation**: When adding new functionality or making architectural changes, proactively suggest updates to `README.md` or `DESIGN.md`.
+5. **Documentation**: When adding new functionality or making architectural changes, proactively suggest updates to `README.md`.
 
 ## Versioning (VERSION file + releases)
 
