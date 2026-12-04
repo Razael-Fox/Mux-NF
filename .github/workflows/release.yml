@@ -10,6 +10,10 @@ name: Release
 # Version number: read from repo `VERSION` file; set it MANUALLY per change
 # (semver X.Y.Z). Workflow validates it and does NOT auto-create/bump numbers.
 #
+# Append-only tags: the workflow FAILS if the target tag (vX.Y.Z stable, or
+# vX.Y.Z-beta.<sha> pre-release) already exists locally or on origin; it never
+# creates or re-creates an existing tag.
+#
 # Multi-OS targets are built WITHOUT cgo (CGO_ENABLED=0, static). Termux/
 # Android has its own dedicated target built WITH cgo (CGO_ENABLED=1, NDK),
 # because Android has no /etc/resolv.conf and needs a real C toolchain.
@@ -81,6 +85,15 @@ jobs:
           else
             # Pre-release/beta: same VERSION number + unique beta suffix.
             version="v${app_version}-beta.${sha}"
+          fi
+
+          # Append-only: never create/re-create an already existing tag.
+          git fetch --tags origin >/dev/null 2>&1 || true
+          if git rev-parse -q --verify "refs/tags/${version}" >/dev/null 2>&1; then
+            echo "::error::tag ${version} already exists; append-only, choose a new version" >&2; exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/${version}" >/dev/null 2>&1; then
+            echo "::error::tag ${version} already exists on origin; append-only, choose a new version" >&2; exit 1
           fi
 
           {
