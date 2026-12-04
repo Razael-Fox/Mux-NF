@@ -4,4 +4,43 @@
 set -euo pipefail
 
 REPO="${MUX_NF_REPO:-Razael-Fox/Mux-NF}"
-curl -fsSL "https://raw.githubusercontent.com/${REPO}/main/install.sh" | bash -s -- "$@"
+URL="https://raw.githubusercontent.com/${REPO}/main/install.sh"
+TMP="$(mktemp "${TMPDIR:-/tmp}/mux-nf-install.XXXXXX")"
+trap 'rm -f "$TMP"' EXIT
+
+total="$(
+  curl -fL -sSI "$URL" 2>/dev/null \
+    | tr -d '\r' \
+    | awk '/^[Cc]ontent-[Ll]ength:/ {print $2; exit}' || true
+)"
+total="${total:-0}"
+
+# -sS silences curl's built-in progress; render progress ourselves.
+curl -fL -sS -o "$TMP" "$URL" &
+pid=$!
+
+bar_width=30
+while kill -0 "$pid" 2>/dev/null; do
+  downloaded="$(wc -c < "$TMP" 2>/dev/null || printf 0)"
+  downloaded="${downloaded:-0}"
+
+  if [ "$total" -gt 0 ] 2>/dev/null; then
+    percent=$((downloaded * 100 / total))
+    if [ "$percent" -gt 100 ]; then percent=100; fi
+    filled=$((percent * bar_width / 100))
+
+    filled_bar="$(printf '%*s' "$filled" '')"
+    empty_bar="$(printf '%*s' "$((bar_width - filled))" '')"
+    printf '\r[%s%s] %3d%%' "${filled_bar// /#}" "${empty_bar// /-}" "$percent" >&2
+  else
+    printf '\rDownloading... %s bytes' "$downloaded" >&2
+  fi
+
+  sleep 0.1
+done
+
+wait "$pid"
+filled_bar="$(printf '%*s' "$bar_width" '')"
+printf '\r[%s] 100%%\n' "${filled_bar// /#}" >&2
+
+bash "$TMP" "$@"
