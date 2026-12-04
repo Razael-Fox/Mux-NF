@@ -93,23 +93,23 @@ export default function Home() {
 
         <section className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
           <CliDemoContainer>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid items-center gap-4 sm:grid-cols-2">
               <Image
                 src="/assets/mainmenu-ss.png"
                 alt="Mux-NF main menu on Termux"
                 width={720}
-                height={720}
+                height={512}
                 sizes="(min-width: 640px) 50vw, 100vw"
-                className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10"
+                className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10 bg-[#1a1b26] object-contain"
                 loading="lazy"
               />
               <Image
                 src="/assets/installmenu-ss.png"
                 alt="Mux-NF install new fonts menu on Termux"
-                width={720}
+                width={624}
                 height={720}
                 sizes="(min-width: 640px) 50vw, 100vw"
-                className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10"
+                className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10 bg-[#1a1b26] object-contain"
                 loading="lazy"
               />
             </div>
