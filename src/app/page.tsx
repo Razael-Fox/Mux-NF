@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from 'react';
+import Image from 'next/image';
 import { ShieldCheck, Bolt, Palette, Save } from 'reicon-react';
 import { buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { LangToggle } from '@/components/lang-toggle';
 import { CopyButton } from '@/components/copy-button';
 import { CliPlayground } from '@/components/cli-playground';
+import { CliDemoContainer } from '@/components/cli-demo-container';
 import { dict, type Lang } from '@/lib/i18n';
 import { INSTALL_CMD, GITHUB_URL, GITHUB_AUTHOR_URL } from '@/lib/site';
 import { REAL_INSTALL } from '@/lib/transcripts';
@@ -87,6 +89,31 @@ export default function Home() {
               <div className="p-4 sm:p-5 overflow-x-auto"><CliPlayground /></div>
             </div>
           </div>
+        </section>
+
+        <section className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
+          <CliDemoContainer>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Image
+                src="/assets/mainmenu-ss.png"
+                alt="Mux-NF main menu on Termux"
+                width={720}
+                height={720}
+                sizes="(min-width: 640px) 50vw, 100vw"
+                className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10"
+                loading="lazy"
+              />
+              <Image
+                src="/assets/installmenu-ss.png"
+                alt="Mux-NF install new fonts menu on Termux"
+                width={720}
+                height={720}
+                sizes="(min-width: 640px) 50vw, 100vw"
+                className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10"
+                loading="lazy"
+              />
+            </div>
+          </CliDemoContainer>
         </section>
 
         {/* Features Section */}
