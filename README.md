@@ -140,14 +140,26 @@ On Termux, build natively with cgo enabled (the default) instead of cross-compil
 
 ## Uninstall
 
-<details>
+Use the built-in uninstaller (no downloader, Go, git, or network needed):
 
-- Remove the binary: `rm ~/.mux-nf/bin/mux-nf` (remove `~/.mux-nf/bin` from `PATH` / your shell rc, e.g. `$PREFIX/etc/profile.d/mux-nf.sh` on Termux)
-- Optionally remove caches and config:
-  - Download cache: `~/.termux/fonts_cache` (Termux) or `~/.cache/mux-nf` (macOS/Linux)
-  - Logs & profile: `~/.mux-nf` (Termux) or `~/.config/mux-nf` (macOS/Linux)
+```sh
+# downloaded installer
+bash install.sh uninstall
 
-</details>
+# piped installer
+curl -fsSL https://mux-nf.razael-fox.my.id/install | bash -s -- uninstall
+```
+
+Add `--yes` (or `-y`) to skip the `y/N` confirmation: `bash install.sh uninstall --yes` / `curl -fsSL https://mux-nf.razael-fox.my.id/install | bash -s -- uninstall --yes`. It prints what will be removed first, and aborts safely (nothing removed, exit 0) if you decline or no tty is available without `--yes`. Honors `MUX_NF_INSTALL_DIR` (default `~/.mux-nf/bin`); `PREFIX` is honored on Termux.
+
+It removes:
+
+- the `mux-nf` binary (`mux-nf.exe` on Windows) and leftover `mux-nf*.download.*` temps in the install dir (removed only if empty; custom install dirs are not force-removed)
+- Mux-NF PATH registration lines in `~/.bashrc`, `~/.zshrc`, `~/.profile`, and Termux `$PREFIX/etc/profile.d/mux-nf.sh`
+- data dirs: `~/.mux-nf` (entirely: config, logs, cache, V1 TypeScript clone + node_modules, bin), `~/.config/mux-nf`, `~/.cache/mux-nf`, `~/.termux/fonts_cache`
+- a global V1 `mux-nf` npm package if present
+
+Installed Nerd Fonts are **not** removed. Restart your shell (or run `hash -r`) afterwards to clear cached PATH lookups.
 
 ## Usage
 

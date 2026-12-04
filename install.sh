@@ -39,21 +39,35 @@ printf '%b\n' "${BLUE}=======================================${NC}"
 # Arguments: --pre-release -> latest pre-release; none -> latest release.
 # ---------------------------------------------------------------
 PRE_RELEASE=false
+UNINSTALL=false
+ASSUME_YES=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --pre-release) PRE_RELEASE=true ;;
     --pre-release=*) PRE_RELEASE=true ;;
+    uninstall) UNINSTALL=true ;;
+    --yes|-y) ASSUME_YES=true ;;
     -h|--help)
       cat <<USAGE
 Mux-NF installer
 
 Usage:
   curl -fsSL https://mux-nf.razael-fox.my.id/install | bash [-s -- [options]]
+  bash install.sh [options]              Install the latest (stable) release.
+  bash install.sh uninstall [--yes]      Uninstall Mux-NF (binary, PATH entries, data; fonts kept).
+  curl -fsSL https://mux-nf.razael-fox.my.id/install | bash -s -- uninstall [--yes]
+                                         Uninstall via the piped installer.
 
 Options:
   --pre-release    Install the latest pre-release (beta) instead of the latest stable release.
                    Example: curl -fsSL https://mux-nf.razael-fox.my.id/install | bash -s -- --pre-release
+  uninstall        Remove the mux-nf binary, Mux-NF PATH registration, and data directories.
+                   No downloader, Go, git, or network access is needed. Installed Nerd Fonts are kept.
+  --yes, -y        With uninstall: skip the confirmation prompt. Without it, asks y/N
+                   (answer read from /dev/tty if readable, else stdin; no tty -> aborts safely).
   (none)           Install the latest (stable) release.
+
+Uninstall honors MUX_NF_INSTALL_DIR (default ~/.mux-nf/bin); PREFIX is honored on Termux.
 
 Environment overrides:
   MUX_NF_VERSION, MUX_NF_INSTALL_DIR, MUX_NF_REPO, MUX_NF_TOKEN, GITHUB_TOKEN, GH_TOKEN
@@ -69,6 +83,124 @@ REPO_URL="https://github.com/${REPO}"
 BIN_NAME="mux-nf"
 INSTALL_DIR="${MUX_NF_INSTALL_DIR:-${HOME}/.mux-nf/bin}"
 VERSION="${MUX_NF_VERSION:-latest}"
+
+# ---------------------------------------------------------------
+# Uninstall. Short-circuits BEFORE platform/CPU detection,
+# need_downloader, and any network access. No Go/git/downloader.
+# ---------------------------------------------------------------
+# strip_path_entry <rc-file>
+# Remove Mux-NF PATH registration lines from a shell rc file:
+#   - lines exactly matching "# Mux-NF"
+#   - lines containing ".mux-nf/bin"
+#   - lines containing the literal install dir (value of $INSTALL_DIR,
+#     plus literal "$INSTALL_DIR" / "${INSTALL_DIR}" text)
+# Portable awk + temp file + mv (no GNU sed -i). Literal matching via
+# index(), not regex. Files without a match are left untouched.
+# Silently skipped if the file is absent.
+strip_path_entry() {
+  local rc="$1" tmp
+  [ -f "$rc" ] || return 0
+  tmp="${rc}.mux-nf.$$"
+  if awk -v insdir="$INSTALL_DIR" '
+      function is_mux(line) {
+        if (line == "# Mux-NF") return 1
+        if (index(line, ".mux-nf/bin") > 0) return 1
+        if (insdir != "" && index(line, insdir) > 0) return 1
+        if (index(line, "$INSTALL_DIR") > 0) return 1
+        if (index(line, "${INSTALL_DIR}") > 0) return 1
+        return 0
+      }
+      {
+        if (is_mux($0)) { changed=1; next }
+        print
+      }
+      END { exit !changed }
+    ' "$rc" > "$tmp" 2>/dev/null; then
+    mv "$tmp" "$rc" 2>/dev/null || { rm -f "$tmp" 2>/dev/null || true; }
+  else
+    rm -f "$tmp" 2>/dev/null || true
+  fi
+}
+
+# uninstall_mux_nf: remove binary, PATH registration, and data dirs.
+# Does NOT remove installed Nerd Fonts. Respects MUX_NF_INSTALL_DIR
+# (default ~/.mux-nf/bin); honors PREFIX for the Termux profile.d script.
+uninstall_mux_nf() {
+  local mux_home="${HOME}/.mux-nf" rc answer
+
+  printf '%b\n' "${BLUE}---------------------------------------${NC}"
+  info "Uninstalling Mux-NF"
+  info "The following will be removed:"
+  printf '  - binary: %s\n' "${INSTALL_DIR}/mux-nf" "${INSTALL_DIR}/mux-nf.exe"
+  printf '  - leftover temp files: %s\n' "${INSTALL_DIR}/mux-nf*.download.*"
+  printf '  - install directory: %s (only if empty; custom dirs are not force-removed)\n' "$INSTALL_DIR"
+  printf '  - data directory: %s (entirely: config, logs, cache, V1 TypeScript clone + node_modules, bin)\n' "$mux_home"
+  printf '  - data directory: %s\n' "${HOME}/.config/mux-nf"
+  printf '  - data directory: %s\n' "${HOME}/.cache/mux-nf"
+  printf '  - font download cache: %s\n' "${HOME}/.termux/fonts_cache"
+  printf '  - Mux-NF PATH registration lines in: %s\n' "${HOME}/.bashrc" "${HOME}/.zshrc" "${HOME}/.profile"
+  if [ -n "${PREFIX:-}" ]; then
+    printf '  - Termux PATH script: %s\n' "${PREFIX}/etc/profile.d/mux-nf.sh"
+  fi
+  printf '  - global npm package mux-nf (V1 remnant, if npm is available)\n'
+  warn "Installed Nerd Fonts are NOT removed (e.g. ~/.termux/fonts, ~/.fonts, ~/.local/share/fonts, ~/Library/Fonts)."
+  printf '\n'
+
+  # Confirmation unless --yes/-y. Answer read from /dev/tty if readable,
+  # else stdin. Only y / Y / yes proceed; anything else (or no answer,
+  # or no tty) aborts safely with exit 0. Nothing has been removed yet.
+  if [ "$ASSUME_YES" != true ]; then
+    answer=""
+    printf '%s' "Proceed with uninstall? [y/N] "
+    if [ -r /dev/tty ]; then
+      read -r answer 2>/dev/null < /dev/tty || true
+    else
+      read -r answer 2>/dev/null || true
+    fi
+    case "$answer" in
+      y|Y|yes) : ;;
+      *) info "Aborted. Nothing was removed."; exit 0 ;;
+    esac
+  fi
+
+  # 1. Remove binary + leftover download temps; rmdir only if empty.
+  rm -f "${INSTALL_DIR}/mux-nf" "${INSTALL_DIR}/mux-nf.exe"
+  rm -f "${INSTALL_DIR}"/mux-nf*.download.* 2>/dev/null || true
+  rmdir "$INSTALL_DIR" 2>/dev/null || true
+
+  # 2. Remove PATH registration lines from common shell rc files.
+  for rc in "${HOME}/.bashrc" "${HOME}/.zshrc" "${HOME}/.profile"; do
+    strip_path_entry "$rc" || true
+  done
+
+  # 3. Termux system-wide PATH script.
+  if [ -n "${PREFIX:-}" ] && [ -f "${PREFIX}/etc/profile.d/mux-nf.sh" ]; then
+    rm -f "${PREFIX}/etc/profile.d/mux-nf.sh"
+  fi
+
+  # 4. Data directories (missing = noop; never touches installed fonts
+  #    or ~/.termux/fonts, ~/.fonts, ~/.local/share/fonts, ~/Library/Fonts, $XDG_*).
+  rm -rf "$mux_home" "${HOME}/.config/mux-nf" "${HOME}/.cache/mux-nf" "${HOME}/.termux/fonts_cache"
+
+  # 5. V1 remnant: globally linked/registered npm package.
+  if command -v npm >/dev/null 2>&1; then
+    npm unlink -g mux-nf >/dev/null 2>&1 || npm rm -g mux-nf >/dev/null 2>&1 || true
+  fi
+
+  # Forget cached command lookups.
+  hash -r 2>/dev/null || true
+
+  printf '%b\n' "${GREEN}=======================================${NC}"
+  ok "Mux-NF uninstalled."
+  warn "Restart your shell (or run 'hash -r' / reset PATH) to clear cached command lookups."
+  warn "Installed Nerd Fonts were not removed."
+  exit 0
+}
+
+if [ "$UNINSTALL" = true ]; then
+  uninstall_mux_nf
+  exit 0
+fi
 
 # ---------------------------------------------------------------
 # 1. Detect platform -> matching GitHub Release asset
