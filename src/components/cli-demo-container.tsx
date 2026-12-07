@@ -6,8 +6,8 @@ export function CliDemoContainer({ children }: { children: ReactNode }) {
   return (
     <Card
       role="group"
-      aria-label="CLI demo"
-      className="min-w-0 gap-4 overflow-hidden rounded-xl border border-[#292e42] bg-[#16161e] p-4 shadow-none sm:p-5"
+      aria-label="Mux-NF terminal screenshots"
+      className="min-w-0 gap-4 overflow-hidden rounded-xl border border-border bg-card p-4 shadow-none sm:p-5"
     >
       {children}
     </Card>

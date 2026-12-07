@@ -1,0 +1,20 @@
+# Mux-NF
+
+> Interactive CLI Nerd Font manager for Termux, macOS, and Linux, written in Go with the Charmbracelet TUI ecosystem.
+
+Mux-NF installs, switches, backs up, and restores Nerd Fonts from a single native binary. It streams archives to disk instead of loading them into memory, extracts fonts in the background so the TUI stays responsive, caches installed fonts for instant offline switching, and uses a Tokyo Night themed interface.
+
+## Install
+
+```
+curl -fsSL https://mux-nf.razael-fox.my.id/install | bash
+```
+
+Supports Termux on Android, macOS, and Linux. No Node.js, Go, or git required.
+
+## Links
+
+- Website: https://mux-nf.razael-fox.my.id
+- Source: https://github.com/Razael-Fox/Mux-NF
+- Installer: https://mux-nf.razael-fox.my.id/install
+- Author: https://github.com/Razael-Fox
