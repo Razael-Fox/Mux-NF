@@ -10,10 +10,12 @@ export function NavLabel({ children }: { children: ReactNode }) {
   return (
     <span
       aria-hidden="true"
-      className="w-0 overflow-hidden opacity-0 transition-[width,opacity] duration-200 ease-out group-hover/nav:w-14 group-hover/nav:opacity-100 group-focus-within/nav:w-14 group-focus-within/nav:opacity-100 group-active/nav:w-14 group-active/nav:opacity-100 motion-reduce:transition-none"
+      className="grid grid-cols-[0fr] overflow-hidden opacity-0 transition-[grid-template-columns,opacity] duration-200 ease-out group-hover/nav:grid-cols-[1fr] group-hover/nav:opacity-100 group-focus-within/nav:grid-cols-[1fr] group-focus-within/nav:opacity-100 group-active/nav:grid-cols-[1fr] group-active/nav:opacity-100 motion-reduce:transition-none"
     >
-      <span className="block -translate-x-1 translate-y-1 pl-2 text-xs font-medium whitespace-nowrap transition-transform duration-200 ease-out group-hover/nav:translate-x-0 group-hover/nav:translate-y-0 group-focus-within/nav:translate-x-0 group-focus-within/nav:translate-y-0 group-active/nav:translate-x-0 group-active/nav:translate-y-0 motion-reduce:transition-none">
-        {children}
+      <span className="min-w-0 overflow-hidden">
+        <span className="block -translate-x-1 translate-y-1 pl-2 text-xs font-medium whitespace-nowrap transition-transform duration-200 ease-out group-hover/nav:translate-x-0 group-hover/nav:translate-y-0 group-focus-within/nav:translate-x-0 group-focus-within/nav:translate-y-0 group-active/nav:translate-x-0 group-active/nav:translate-y-0 motion-reduce:transition-none">
+          {children}
+        </span>
       </span>
     </span>
   );
