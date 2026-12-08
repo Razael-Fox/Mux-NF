@@ -34,3 +34,17 @@ Mux-NF is a Next-Generation Interactive CLI Nerd Font Manager for Termux, macOS,
 
 - **Everything inside this repository must be in English**: source code, code comments, commit messages, Markdown documentation, and any other files. Do not use any other language inside the repository.
 - The only exception is **responses to the user during a work session**, which may use the user's language. This restriction applies to what is written into the repository, not to chat replies.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for Razael-Fox/Mux-NF. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.

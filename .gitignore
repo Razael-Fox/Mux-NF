@@ -1,5 +1,6 @@
 # Maestro Metadata
-docs/
+docs/*
+!docs/agents/
 
 # Font Cache & Lists
 fonts.list
