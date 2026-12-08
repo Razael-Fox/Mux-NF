@@ -1,0 +1,60 @@
+name: Bug report
+description: Something is broken on the Mux-NF website
+title: '[Bug]: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please include enough detail to reproduce it.
+
+  - type: input
+    id: url
+    attributes:
+      label: URL
+      description: The page where the problem happens.
+      placeholder: https://mux-nf.razael-fox.my.id/
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser / device
+      description: Browser, version, and device or OS.
+      placeholder: Chrome 130 on Android, or Safari 18 on macOS
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the home page
+        2. Toggle the language
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Drag and drop an image here, or paste a link.
+    validations:
+      required: false

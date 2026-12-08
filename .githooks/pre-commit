@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+
+cd "$(git rev-parse --show-toplevel)"
+
+npx lint-staged
+npm run typecheck
+npm run test
