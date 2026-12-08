@@ -26,7 +26,8 @@ Install:
 curl -fsSL https://mux-nf.razael-fox.my.id/install | bash
 ```
 
-Screenshots and docs: https://mux-nf.razael-fox.my.id
+Screenshots: https://mux-nf.razael-fox.my.id
+Docs, including build from source: https://mux-nf.razael-fox.my.id/docs
 Source, MIT licensed: https://github.com/Razael-Fox/Mux-NF
 
 I'm the author. If something breaks on your device or a specific font won't render, tell me and I'll look at it.
