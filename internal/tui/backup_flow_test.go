@@ -248,6 +248,27 @@ func TestInputsAcceptTyping(t *testing.T) {
 	}
 }
 
+func TestProfileFlowViewUsesSharedChrome(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Termux, CacheDir: t.TempDir()}
+	m := newProfileFlow(flowImport, cfg, "2.3.2", 60, 24)
+
+	path := ansi.Strip(m.View())
+	for _, want := range []string{"Import Backup", "Backup file:", "[Tab] Complete", "[Enter] Open", "[Esc] Back", "╭"} {
+		if !strings.Contains(path, want) {
+			t.Fatalf("path view missing %q:\n%s", want, path)
+		}
+	}
+
+	m.step = stepFolder
+	m.folderInput.Focus()
+	folder := ansi.Strip(m.View())
+	for _, want := range []string{"Folder:", "[Enter] Continue", "created if it does not exist"} {
+		if !strings.Contains(folder, want) {
+			t.Fatalf("folder view missing %q:\n%s", want, folder)
+		}
+	}
+}
+
 func TestExpandHome(t *testing.T) {
 	t.Setenv("HOME", filepath.Join(string(filepath.Separator), "home", "user"))
 	if got := expandHome("~/fonts"); got != filepath.Join("/home/user", "fonts") {

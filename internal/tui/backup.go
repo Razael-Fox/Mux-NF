@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Razael-Fox/Mux-NF/internal/backup"
@@ -307,7 +308,7 @@ func (m profileFlowModel) Update(msg tea.Msg) (profileFlowModel, tea.Cmd) {
 		m.step = stepResult
 		m.resultTitle = "✓ Backup exported"
 		m.resultDetail = []string{
-			fmt.Sprintf("%d face(s), %s", msg.count, humanSizeTUI(m.selectedSize())),
+			fmt.Sprintf("%d %s, %s", msg.count, plural(msg.count, "face", "faces"), humanSizeTUI(m.selectedSize())),
 			msg.path,
 			"Active font saved in profile.",
 		}
@@ -640,7 +641,8 @@ func (m profileFlowModel) suggestionsView() string {
 		if strings.HasSuffix(m.suggestions[i], string(filepath.Separator)) {
 			style = StyleSecondary
 		}
-		b.WriteString("  " + cursor + style.Render(m.suggestions[i]) + "\n")
+		label := ansi.Truncate(m.suggestions[i], maxW(m.width-6, 16), "…")
+		b.WriteString("  " + cursor + style.Render(label) + "\n")
 	}
 	return b.String()
 }
@@ -761,40 +763,43 @@ func (m profileFlowModel) View() string {
 
 	switch m.step {
 	case stepPath:
-		b.WriteString("  " + StyleText.Render("Backup file:") + "\n")
-		b.WriteString("  " + m.pathInput.View() + "\n")
+		b.WriteString(m.inputBox("Backup file", m.pathInput))
 		b.WriteString(m.suggestionsView())
 		b.WriteString("\n")
 		if m.errMsg != "" {
-			b.WriteString("  " + StyleError.Render(m.errMsg) + "\n\n")
+			b.WriteString(m.textBlock(m.errMsg, StyleError))
+			b.WriteString("\n")
 		}
-		b.WriteString("  " + StyleDim.Render("[Tab] Complete • [Enter] Open • [Esc] Back") + "\n")
+		b.WriteString(m.footer("[Tab] Complete • [Enter] Open • [Esc] Back"))
 
 	case stepPick:
-		b.WriteString("  " + StyleText.Render("Select faces to back up") + "\n\n")
+		prompt := "Select faces to back up"
 		if m.mode == flowImport {
-			b.WriteString("  " + StyleText.Render("Select faces to import") + "\n\n")
+			prompt = "Select faces to import"
 		}
+		b.WriteString("  " + StyleSubtitle.Render(prompt) + "\n\n")
 		b.WriteString(m.listView())
 		b.WriteString("\n")
 		if len(m.filtered) > 0 {
-			b.WriteString("  " + StylePrimary.Render(m.countLine()) + "\n")
+			b.WriteString("  " + StylePrimary.Render(ansi.Truncate(m.countLine(), maxW(m.width-4, 24), "…")) + "\n")
 		}
 		if m.errMsg != "" {
-			b.WriteString("  " + StyleError.Render(m.errMsg) + "\n")
+			b.WriteString(m.textBlock(m.errMsg, StyleError))
+			b.WriteString("\n")
 		}
-		b.WriteString("  " + StyleDim.Render(ansi.Wrap(m.pickHelp(), maxW(m.width-4, 24), " ")) + "\n")
+		b.WriteString(m.footer(m.pickHelp()))
 
 	case stepFolder:
-		b.WriteString("  " + StyleText.Render("Folder:") + "\n")
-		b.WriteString("  " + m.folderInput.View() + "\n")
+		b.WriteString(m.inputBox("Folder", m.folderInput))
 		b.WriteString(m.suggestionsView())
 		b.WriteString("\n")
-		b.WriteString("  " + StyleDim.Render("The folder is created if it does not exist.") + "\n\n")
+		b.WriteString(m.textBlock("The folder is created if it does not exist.", StyleDim))
+		b.WriteString("\n")
 		if m.errMsg != "" {
-			b.WriteString("  " + StyleError.Render(ansi.Wrap(m.errMsg, maxW(m.width-4, 24), " ")) + "\n\n")
+			b.WriteString(m.textBlock(m.errMsg, StyleError))
+			b.WriteString("\n")
 		}
-		b.WriteString("  " + StyleDim.Render("[Tab] Complete • [Enter] Continue • [Esc] Back") + "\n")
+		b.WriteString(m.footer("[Tab] Complete • [Enter] Continue • [Esc] Back"))
 
 	case stepConfirm:
 		b.WriteString(m.confirmView())
@@ -803,15 +808,51 @@ func (m profileFlowModel) View() string {
 		b.WriteString(fmt.Sprintf("  %s  %s\n", m.spinner.View(), StyleText.Render(m.status)))
 
 	case stepResult:
-		b.WriteString("  " + StyleSuccess.Render(m.resultTitle) + "\n\n")
-		for _, line := range m.resultDetail {
-			for _, wrapped := range strings.Split(ansi.Wrap(line, maxW(m.width-4, 24), " "), "\n") {
-				b.WriteString("  " + StyleText.Render(wrapped) + "\n")
-			}
+		box, titleStyle := StyleSuccessBox, StyleSuccess
+		if strings.HasPrefix(m.resultTitle, "✗") {
+			box, titleStyle = StyleErrorBox, StyleError
 		}
-		b.WriteString("\n  " + StyleDim.Render("[Enter] Back to menu") + "\n")
+		body := titleStyle.Render(m.resultTitle)
+		if len(m.resultDetail) > 0 {
+			body += "\n\n" + StyleText.Render(strings.Join(m.resultDetail, "\n"))
+		}
+		b.WriteString(renderWrappedBox(box, body, m.width, 2))
+		b.WriteString("\n")
+		b.WriteString(m.footer("[Enter] Back to menu"))
 	}
 	return b.String()
+}
+
+// inputBox frames a text field like the font-list search box.
+func (m profileFlowModel) inputBox(label string, input textinput.Model) string {
+	w := m.width - 10
+	if w < 24 {
+		w = 24
+	}
+	if w > 72 {
+		w = 72
+	}
+	input.Width = maxW(w-len(label)-4, 8)
+	box := StyleSearchBox.Width(w).Render(StyleSecondary.Render(label+": ") + input.View())
+	var b strings.Builder
+	for _, line := range strings.Split(box, "\n") {
+		b.WriteString("  " + line + "\n")
+	}
+	return b.String()
+}
+
+// textBlock wraps text to the content width, indents it and applies style.
+func (m profileFlowModel) textBlock(text string, style lipgloss.Style) string {
+	w := maxW(m.width-4, 24)
+	var b strings.Builder
+	for _, line := range strings.Split(ansi.Wrap(text, w, " "), "\n") {
+		b.WriteString("  " + style.Render(line) + "\n")
+	}
+	return b.String()
+}
+
+func (m profileFlowModel) footer(text string) string {
+	return m.textBlock(text, StyleDim)
 }
 
 func (m profileFlowModel) listView() string {
@@ -830,7 +871,10 @@ func (m profileFlowModel) listView() string {
 	}
 
 	if m.searchOn {
-		box := StyleSearchBox.Width(maxW(m.width-10, 24)).Render(StyleSecondary.Render("Search: ") + m.search.View())
+		w := maxW(m.width-10, 24)
+		search := m.search
+		search.Width = maxW(w-10, 8)
+		box := StyleSearchBox.Width(w).Render(StyleSecondary.Render("Search: ") + search.View())
 		for _, line := range strings.Split(box, "\n") {
 			b.WriteString("  " + line + "\n")
 		}
@@ -953,8 +997,14 @@ func (m profileFlowModel) pickHelp() string {
 func (m profileFlowModel) confirmView() string {
 	var b strings.Builder
 	selected := m.selectedRows()
+	action := "Export"
+	if m.mode == flowImport {
+		action = "Import"
+	}
+	b.WriteString("  " + StyleWarning.Render(fmt.Sprintf("%s %d %s (%s)?", action, len(selected), plural(len(selected), "face", "faces"), humanSizeTUI(m.selectedSize()))) + "\n\n")
+
+	var lines []string
 	if m.mode == flowBackup {
-		b.WriteString("  " + StyleWarning.Render(fmt.Sprintf("Export %d faces (%s)?", len(selected), humanSizeTUI(m.selectedSize()))) + "\n\n")
 		// Dedupe while keeping list order: a map would shuffle the names on
 		// every render.
 		seen := make(map[string]bool)
@@ -965,21 +1015,29 @@ func (m profileFlowModel) confirmView() string {
 				names = append(names, row.archive)
 			}
 		}
-		b.WriteString("  " + StyleText.Render("From   : ") + StyleDim.Render(strings.Join(names, ", ")) + "\n")
-		b.WriteString("  " + StyleText.Render("Folder : ") + StyleDim.Render(m.folderInput.Value()) + "\n")
-		if m.activeFace != "" {
-			b.WriteString("  " + StyleText.Render("Active : ") + StyleSuccess.Render(m.activeFace) + "\n")
-		}
-		b.WriteString("\n  " + StyleDim.Render("[Enter] Export • [Esc] Cancel") + "\n")
-		return b.String()
+		lines = append(lines, "From   : "+strings.Join(names, ", "))
+		lines = append(lines, "Folder : "+m.folderInput.Value())
 	}
-
-	b.WriteString("  " + StyleWarning.Render(fmt.Sprintf("Import %d faces (%s)?", len(selected), humanSizeTUI(m.selectedSize()))) + "\n\n")
 	if m.activeFace != "" {
-		b.WriteString("  " + StyleText.Render("Active : ") + StyleSuccess.Render(m.activeFace+" (will be applied)") + "\n")
+		active := m.activeFace
+		if m.mode == flowImport {
+			active += " (will be applied)"
+		}
+		lines = append(lines, "Active : "+active)
 	}
-	b.WriteString("\n  " + StyleDim.Render("[Enter] Import • [Esc] Cancel") + "\n")
+	if len(lines) > 0 {
+		b.WriteString(renderWrappedBox(StyleNoteBox, StyleText.Render(strings.Join(lines, "\n")), m.width, 2))
+		b.WriteString("\n\n")
+	}
+	b.WriteString(m.footer(fmt.Sprintf("[Enter] %s • [Esc] Cancel", action)))
 	return b.String()
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func humanSizeTUI(n uint64) string {

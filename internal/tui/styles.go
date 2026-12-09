@@ -83,6 +83,11 @@ var (
 			BorderForeground(ColorWarning).
 			Padding(0, 1)
 
+	StyleSuccessBox = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(ColorSuccess).
+			Padding(0, 1)
+
 	// StyleExtractBox is a dedicated container for the scrolling list of
 	// extracted font files, kept visually separate from the progress UI.
 	StyleExtractBox = lipgloss.NewStyle().
