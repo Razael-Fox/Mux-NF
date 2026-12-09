@@ -272,6 +272,8 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.screen == screenProfileFlow {
 			m.profile.setSize(m.width, m.height)
+			// A resize can start or stop the highlighted row's scroll.
+			return m, m.profile.ensureMarquee()
 		}
 		return m, nil
 

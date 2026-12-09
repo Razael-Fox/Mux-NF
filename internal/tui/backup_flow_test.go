@@ -95,6 +95,17 @@ func TestProfileMarqueeOnlyForTruncatedHighlightedRow(t *testing.T) {
 		t.Fatalf("non-highlighted row should stay truncated: %q", static)
 	}
 
+	// A resize re-evaluates the same row: wide fits, narrow scrolls.
+	m.setSize(120, 24)
+	m.marqueeRunning = false
+	if cmd := m.ensureMarquee(); m.marqueeActive || cmd != nil {
+		t.Fatalf("wide terminal must fit the row, active=%v cmd=%v", m.marqueeActive, cmd)
+	}
+	m.setSize(40, 24)
+	if cmd := m.ensureMarquee(); !m.marqueeActive || cmd == nil {
+		t.Fatalf("narrow terminal must start the scroll, active=%v cmd=%v", m.marqueeActive, cmd)
+	}
+
 	// Short row: nothing to scroll, no tick loop.
 	m.rows = []faceRow{{name: "A.ttf", size: 1}}
 	m.applyFilter()
