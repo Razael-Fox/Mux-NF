@@ -171,7 +171,9 @@ Run `mux-nf` without arguments to open the TUI menu:
 mux-nf
 ```
 
-Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Clear Cache**, **Check for Updates**, and **Exit**.
+Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Import Backup**, **Clear Cache**, **Check for Updates**, and **Exit**.
+
+**Backup Profile** exports selected font faces (a specific `.ttf`/`.otf`, not a whole archive) as a portable zip in a folder you choose, so the backup survives clearing Termux app data. **Import Backup** applies faces from such a zip.
 
 ### Navigation
 
@@ -194,6 +196,11 @@ Font names are matched case-insensitively: exact name first, then `.zip` suffix,
 | `-i, --install <list>` | Install one or more fonts (comma-separated) |
 | `-f, --font <list>` | Alias for `--install` |
 | `-c, --cache`, `--clear` | Clear the font cache before proceeding |
+| `--faces [list]` | List cached faces with sizes, or filter the faces used by `--backup`/`--import` |
+| `--backup [--out DIR]` | Export selected faces to a backup zip (defaults to the last used folder) |
+| `--import FILE` | Apply faces from a backup zip |
+| `--json` | Machine-readable output for `--faces`, `--backup`, `--import` |
+| `--yes` | Skip prompts; required when stdin is not a terminal |
 | `-u, --update` | Update mux-nf to the latest GitHub release |
 | `--check-update` | Print whether a newer version is available and exit |
 | `-v, --version` | Print version and exit |
@@ -201,7 +208,16 @@ Font names are matched case-insensitively: exact name first, then `.zip` suffix,
 
 Both `--install=<list>` and `--font=<list>` forms are accepted. Bare arguments are treated as font names.
 
-**Exit codes:** `0` success, `1` runtime failure, `2` invalid arguments.
+Backup examples:
+
+```sh
+mux-nf --faces
+mux-nf --backup --out /sdcard/Download/mux-nf-backup
+mux-nf --backup --faces FiraCodeNerdFont-Regular.ttf --out /sdcard/Download/mux-nf-backup --yes
+mux-nf --import /sdcard/Download/mux-nf-backup/mux-nf-backup-20261209-1245.zip --yes
+```
+
+**Exit codes:** `0` success, `1` runtime failure, `2` invalid arguments, `3` not found, `4` permission denied, `78` unreadable `config.json`.
 
 ### Updating
 

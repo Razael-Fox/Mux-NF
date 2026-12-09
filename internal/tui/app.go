@@ -36,7 +36,11 @@ const (
 	screenLogs
 	screenUpdateConfirm
 	screenUpdating
+	screenProfileFlow
 )
+
+// profileFlowDoneMsg closes the backup/import flow and returns to the menu.
+type profileFlowDoneMsg struct{}
 
 type onlineStatusMsg struct {
 	online bool
@@ -99,6 +103,7 @@ type AppModel struct {
 	progress   progressModel
 	logViewer  logViewerModel
 	confirm    confirmModel
+	profile    profileFlowModel
 	fetchFonts []github.FontAsset
 
 	// pendingRestore holds cached fonts awaiting restore confirmation.
@@ -265,6 +270,9 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.screen == screenLogs {
 			m.logViewer.setSize(m.width, m.height)
 		}
+		if m.screen == screenProfileFlow {
+			m.profile.setSize(m.width, m.height)
+		}
 		return m, nil
 
 	case tea.KeyMsg:
@@ -345,6 +353,10 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Dynamic back handling: return to the screen that opened the current
 		// one (e.g. font selection), not always the main menu.
 		m.goBack()
+		return m, nil
+
+	case profileFlowDoneMsg:
+		m.goHome()
 		return m, nil
 
 	case finishProcessingMsg:
@@ -468,22 +480,28 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 
 		case ActionBackup:
-			cached, err := github.ListCached(m.cfg.CacheDir)
-			if err != nil {
-				logger.Write(m.cfg.LogFile, fmt.Sprintf("Backup failed: %v", err))
-				m.errorBanner = "Backup failed."
-				return m, scheduleBannerClear()
+			m.profile = newProfileFlow(flowBackup, m.cfg, m.version, m.width, m.height)
+			m.profile.loadFaces()
+			m.navigateTo(screenProfileFlow)
+			// Resolve the applied face in the background when the profile does
+			// not already record it.
+			if m.profile.activeFace == "" && len(m.profile.rows) > 0 {
+				archives := make([]string, 0, len(m.profile.rows))
+				seen := make(map[string]bool)
+				for _, row := range m.profile.rows {
+					if !seen[row.archive] {
+						archives = append(archives, row.archive)
+						seen[row.archive] = true
+					}
+				}
+				return m, detectActiveFaceCmd(m.cfg, archives)
 			}
-			names := make([]string, 0, len(cached))
-			for _, f := range cached {
-				names = append(names, f.Name)
-			}
-			// Preserve the opt-in checksum setting across backups.
-			verify := false
-			if conf, err := config.Load(m.cfg.ConfigFile); err == nil && conf != nil {
-				verify = conf.VerifyHash
-			}
-			return m, backupProfileCmd(m.cfg, names, verify)
+			return m, nil
+
+		case ActionImport:
+			m.profile = newProfileFlow(flowImport, m.cfg, m.version, m.width, m.height)
+			m.navigateTo(screenProfileFlow)
+			return m, nil
 
 		case ActionRestore:
 			conf, err := config.Load(m.cfg.ConfigFile)
@@ -547,6 +565,8 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.confirm, cmd = m.confirm.Update(msg)
 	case screenLogs:
 		m.logViewer, cmd = m.logViewer.Update(msg)
+	case screenProfileFlow:
+		m.profile, cmd = m.profile.Update(msg)
 	}
 	return m, cmd
 }
@@ -584,6 +604,8 @@ func (m AppModel) View() string {
 		b.WriteString(m.updateView())
 	case screenLogs:
 		b.WriteString(m.logViewer.View())
+	case screenProfileFlow:
+		b.WriteString(m.profile.View())
 	}
 
 	// Footer notices stay out of the main content and only run on the menu,

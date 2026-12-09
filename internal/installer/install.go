@@ -197,6 +197,62 @@ func findFontEntry(zipFiles []*zip.File, entry string) *zip.File {
 	return nil
 }
 
+// ApplyFace streams one font file from r into the platform destination, as if it
+// had been extracted from an archive. Used when importing a backup, where the
+// font bytes live in a zip under faces/ rather than an upstream archive layout.
+func ApplyFace(r io.Reader, baseName string, cfg platform.Config) error {
+	if baseName == "" || baseName == "." || baseName == ".." {
+		return errors.New("invalid font file name")
+	}
+	switch cfg.Platform {
+	case platform.Termux, platform.MacOS, platform.Linux:
+	default:
+		return fmt.Errorf("unsupported platform: %s", cfg.Platform)
+	}
+
+	dest := cfg.FontDest
+	if cfg.Platform != platform.Termux {
+		if err := os.MkdirAll(cfg.FontDest, 0o755); err != nil {
+			return err
+		}
+		dest = filepath.Join(cfg.FontDest, baseName)
+	} else if err := os.MkdirAll(filepath.Dir(cfg.FontDest), 0o755); err != nil {
+		return err
+	}
+
+	tmpDest := dest + ".tmp"
+	out, err := os.OpenFile(tmpDest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	cleanup := true
+	defer func() {
+		out.Close()
+		if cleanup {
+			_ = os.Remove(tmpDest)
+		}
+	}()
+
+	buf := make([]byte, 32*1024)
+	if _, err := io.CopyBuffer(out, r, buf); err != nil {
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpDest, dest); err != nil {
+		return err
+	}
+	cleanup = false
+
+	if cfg.Platform == platform.Termux {
+		_ = exec.Command("termux-reload-settings").Run()
+	} else if cfg.Platform == platform.Linux {
+		_ = exec.Command("fc-cache", "-f").Run()
+	}
+	return nil
+}
+
 func notifyFont(onFont func(string), name string) {
 	if onFont != nil {
 		onFont(name)

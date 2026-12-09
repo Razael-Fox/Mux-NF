@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -16,6 +17,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
 
+	"github.com/Razael-Fox/Mux-NF/internal/backup"
+	"github.com/Razael-Fox/Mux-NF/internal/config"
 	"github.com/Razael-Fox/Mux-NF/internal/downloader"
 	"github.com/Razael-Fox/Mux-NF/internal/github"
 	"github.com/Razael-Fox/Mux-NF/internal/installer"
@@ -36,10 +39,27 @@ type cliArgs struct {
 	listFonts   bool
 	update      bool
 	checkUpdate bool
+
+	// Backup/import modes.
+	faces      bool // --faces: list cached faces, or filter faces in backup/import
+	faceFilter []string
+	backup     bool
+	out        string
+	importFile string
+	jsonOut    bool
+	yes        bool
 }
 
 func parseArgs(args []string) (cliArgs, error) {
 	var parsed cliArgs
+	// In backup/import mode a bare --faces takes the following list as a filter.
+	profileMode := false
+	for _, a := range args {
+		if a == "--backup" || a == "--import" || strings.HasPrefix(a, "--import=") {
+			profileMode = true
+		}
+	}
+
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -53,6 +73,37 @@ func parseArgs(args []string) (cliArgs, error) {
 			parsed.update = true
 		case arg == "--check-update":
 			parsed.checkUpdate = true
+		case arg == "--faces":
+			parsed.faces = true
+			if profileMode && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				addFontList(&parsed.faceFilter, args[i])
+			}
+		case strings.HasPrefix(arg, "--faces="):
+			parsed.faces = true
+			addFontList(&parsed.faceFilter, strings.TrimPrefix(arg, "--faces="))
+		case arg == "--backup":
+			parsed.backup = true
+		case strings.HasPrefix(arg, "--out="):
+			parsed.out = strings.TrimPrefix(arg, "--out=")
+		case arg == "--out":
+			if i+1 >= len(args) {
+				return parsed, fmt.Errorf("--out requires a directory")
+			}
+			i++
+			parsed.out = args[i]
+		case strings.HasPrefix(arg, "--import="):
+			parsed.importFile = strings.TrimPrefix(arg, "--import=")
+		case arg == "--import":
+			if i+1 >= len(args) {
+				return parsed, fmt.Errorf("--import requires a backup file")
+			}
+			i++
+			parsed.importFile = args[i]
+		case arg == "--json":
+			parsed.jsonOut = true
+		case arg == "--yes" || arg == "-y":
+			parsed.yes = true
 		case arg == "-f" || arg == "--font" || arg == "-i" || arg == "--install":
 			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
 				parsed.listFonts = true
@@ -127,6 +178,11 @@ func helpText(version string, width int) string {
 		{"-i, --install <list>", "Specify one or more fonts to install (comma-separated); with no font name, print available fonts and exit.\nExample: mux-nf --install FiraCode"},
 		{"-f, --font <list>", "Alias for --install (comma-separated); with no font name, print available fonts and exit.\nExample: mux-nf --font \"JetBrainsMono,RobotoMono\""},
 		{"-c, --cache, --clear", "Clear the font cache before proceeding."},
+		{"--faces [list]", "List cached font faces with sizes, or filter the faces used by --backup/--import."},
+		{"--backup [--out DIR]", "Export selected cached faces to a portable backup zip (default folder: last used)."},
+		{"--import FILE", "Apply faces from a backup zip. Add --faces to choose a subset."},
+		{"--json", "Print machine-readable JSON for --faces, --backup and --import."},
+		{"--yes", "Skip prompts; required when stdin is not a terminal."},
 		{"-u, --update", "Check GitHub Releases and update mux-nf to the latest version."},
 		{"--check-update", "Print whether a newer version is available and exit."},
 		{"-v, --version", "Print version and exit."},
@@ -388,6 +444,248 @@ func matchFonts(available []github.FontAsset, requested []string) []github.FontA
 	return matches
 }
 
+// Exit codes for the backup/import modes.
+const (
+	exitOK         = 0
+	exitUsage      = 2
+	exitNotFound   = 3
+	exitPermission = 4
+	exitBadConfig  = 78
+)
+
+type jsonEnvelope struct {
+	Status string `json:"status"`
+	Data   any    `json:"data,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+func emitJSON(status string, data any, errMsg string) {
+	_ = json.NewEncoder(os.Stdout).Encode(jsonEnvelope{Status: status, Data: data, Error: errMsg})
+}
+
+// exitCodeFor maps a filesystem error to the documented exit codes.
+func exitCodeFor(err error) int {
+	switch {
+	case err == nil:
+		return exitOK
+	case os.IsPermission(err):
+		return exitPermission
+	case os.IsNotExist(err):
+		return exitNotFound
+	default:
+		return 1
+	}
+}
+
+func humanSize(n uint64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := uint64(unit), 0
+	for v := n / unit; v >= unit; v /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+// loadProfile reads config.json, tolerating a missing file.
+func loadProfile(cfg platform.Config) (*config.AppConfig, error) {
+	conf, err := config.Load(cfg.ConfigFile)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return &config.AppConfig{}, nil
+		}
+		return nil, err
+	}
+	return conf, nil
+}
+
+// activeFaceName reports the face currently applied, from the profile or by
+// hashing the installed font against cached archives.
+func activeFaceName(cfg platform.Config, conf *config.AppConfig, cached []string) string {
+	if conf != nil && conf.ActiveFont != nil {
+		return conf.ActiveFont.Face
+	}
+	if _, face, _, ok := installer.FindActiveFont(cfg, cfg.CacheDir, cached); ok {
+		return filepath.Base(face)
+	}
+	return ""
+}
+
+func filterFaces(faces []backup.Face, wanted []string) []backup.Face {
+	if len(wanted) == 0 {
+		return faces
+	}
+	set := make(map[string]bool, len(wanted))
+	for _, w := range wanted {
+		set[strings.ToLower(w)] = true
+	}
+	var out []backup.Face
+	for _, f := range faces {
+		if set[strings.ToLower(f.Name)] || set[strings.ToLower(f.Archive)] || set[strings.ToLower(filepath.Base(f.Entry))] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// runFaces lists cached faces, honoring an optional name/archive filter.
+func runFaces(cfg platform.Config, filter []string, jsonOut bool) int {
+	faces, err := backup.ScanCache(cfg.CacheDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error reading cache: %v\n", err)
+		if jsonOut {
+			emitJSON("error", nil, err.Error())
+		}
+		return exitCodeFor(err)
+	}
+	faces = filterFaces(faces, filter)
+	if jsonOut {
+		emitJSON("ok", faces, "")
+		return exitOK
+	}
+	fmt.Printf("Cached faces (%d):\n", len(faces))
+	for _, f := range faces {
+		fmt.Printf("  %-40s %-24s %s\n", f.Name, f.Archive, humanSize(f.Size))
+	}
+	return exitOK
+}
+
+func runBackup(cfg platform.Config, filter []string, outDir string, jsonOut, yes bool) int {
+	if !term.IsTerminal(os.Stdin.Fd()) && !yes {
+		fmt.Fprintln(os.Stderr, "Error: stdin is not a terminal; pass --yes to confirm the backup.")
+		return exitUsage
+	}
+	conf, err := loadProfile(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: cannot read %s: %v\n", cfg.ConfigFile, err)
+		return exitBadConfig
+	}
+	if outDir == "" {
+		outDir = conf.LastBackupDir
+	}
+	if outDir == "" {
+		fmt.Fprintln(os.Stderr, "Error: choose a destination with --out DIR (it is remembered for next time).")
+		return exitUsage
+	}
+
+	all, err := backup.ScanCache(cfg.CacheDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error reading cache: %v\n", err)
+		return exitCodeFor(err)
+	}
+	selected := filterFaces(all, filter)
+	if len(selected) == 0 {
+		fmt.Fprintln(os.Stderr, "Error: no cached faces match the selection.")
+		return exitNotFound
+	}
+
+	cached := make([]string, 0, len(all))
+	for _, f := range all {
+		cached = append(cached, f.Archive)
+	}
+	active := activeFaceName(cfg, conf, cached)
+	zipPath, err := backup.Export(cfg.CacheDir, outDir, selected, active, Version, string(cfg.Platform))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error exporting backup: %v\n", err)
+		if jsonOut {
+			emitJSON("error", nil, err.Error())
+		}
+		return exitCodeFor(err)
+	}
+
+	conf.LastBackupDir = outDir
+	if err := config.Save(cfg.ConfigFile, *conf); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: could not remember the backup folder: %v\n", err)
+	}
+	if jsonOut {
+		emitJSON("ok", map[string]any{"file": zipPath, "faces": len(selected), "activeFace": active}, "")
+	} else {
+		fmt.Printf("Backup exported: %s\n", zipPath)
+		fmt.Printf("%d face(s), active: %s\n", len(selected), orNone(active))
+	}
+	return exitOK
+}
+
+func runImport(cfg platform.Config, file string, filter []string, jsonOut, yes bool) int {
+	if !term.IsTerminal(os.Stdin.Fd()) && !yes {
+		fmt.Fprintln(os.Stderr, "Error: stdin is not a terminal; pass --yes to confirm the import.")
+		return exitUsage
+	}
+	if file == "" {
+		fmt.Fprintln(os.Stderr, "Error: --import requires a backup file.")
+		return exitUsage
+	}
+	if _, err := os.Stat(file); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: no backup found at %s.\n", file)
+		if jsonOut {
+			emitJSON("error", nil, "backup not found")
+		}
+		return exitNotFound
+	}
+	if cfg.FontDest == "" {
+		fmt.Fprintln(os.Stderr, "Error: this platform has no font destination.")
+		return exitUsage
+	}
+	conf, err := loadProfile(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: cannot read %s: %v\n", cfg.ConfigFile, err)
+		return exitBadConfig
+	}
+	manifest, err := backup.ReadManifest(file)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		if jsonOut {
+			emitJSON("error", nil, err.Error())
+		}
+		return exitUsage
+	}
+	selected := filterFaceNames(manifest.Faces, filter)
+	res, err := backup.Import(file, selected, cfg, conf.VerifyHash)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error importing backup: %v\n", err)
+		if jsonOut {
+			emitJSON("error", nil, err.Error())
+		}
+		return exitCodeFor(err)
+	}
+	if jsonOut {
+		emitJSON("ok", map[string]any{"applied": res.Applied, "activeFace": res.ActiveApplied}, "")
+	} else {
+		fmt.Printf("Backup imported: %d face(s) restored.\n", len(res.Applied))
+		if res.ActiveApplied != "" {
+			fmt.Printf("Active font applied: %s\n", res.ActiveApplied)
+		}
+	}
+	return exitOK
+}
+
+func filterFaceNames(faces []backup.ManifestFace, wanted []string) []string {
+	if len(wanted) == 0 {
+		return nil
+	}
+	set := make(map[string]bool, len(wanted))
+	for _, w := range wanted {
+		set[strings.ToLower(w)] = true
+	}
+	var out []string
+	for _, f := range faces {
+		if set[strings.ToLower(f.Face)] || set[strings.ToLower(f.Archive)] {
+			out = append(out, f.Face)
+		}
+	}
+	return out
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
+}
+
 // runUpdate checks for a newer release and, when apply is set, installs it in
 // place of the running binary. It returns the process exit code.
 func runUpdate(cfg platform.Config, apply bool) int {
@@ -466,6 +764,16 @@ func main() {
 
 	if parsed.update || parsed.checkUpdate {
 		os.Exit(runUpdate(cfg, parsed.update))
+	}
+
+	if parsed.backup {
+		os.Exit(runBackup(cfg, parsed.faceFilter, parsed.out, parsed.jsonOut, parsed.yes))
+	}
+	if parsed.importFile != "" {
+		os.Exit(runImport(cfg, parsed.importFile, parsed.faceFilter, parsed.jsonOut, parsed.yes))
+	}
+	if parsed.faces {
+		os.Exit(runFaces(cfg, parsed.faceFilter, parsed.jsonOut))
 	}
 
 	if parsed.listFonts && len(parsed.fonts) == 0 {

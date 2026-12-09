@@ -1,0 +1,739 @@
+package tui
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/Razael-Fox/Mux-NF/internal/backup"
+	"github.com/Razael-Fox/Mux-NF/internal/config"
+	"github.com/Razael-Fox/Mux-NF/internal/installer"
+	"github.com/Razael-Fox/Mux-NF/internal/logger"
+	"github.com/Razael-Fox/Mux-NF/internal/platform"
+)
+
+// profileFlowMode selects the export or import journey inside the shared flow.
+type profileFlowMode int
+
+const (
+	flowBackup profileFlowMode = iota
+	flowImport
+)
+
+type flowStep int
+
+const (
+	stepPick flowStep = iota
+	stepPath
+	stepFolder
+	stepConfirm
+	stepWorking
+	stepResult
+)
+
+// faceRow is one selectable face, from the cache (backup) or a manifest (import).
+type faceRow struct {
+	name       string
+	archive    string
+	entry      string
+	storedPath string
+	sha256     string
+	size       uint64
+	active     bool
+}
+
+type backupExportedMsg struct {
+	path  string
+	count int
+	err   error
+}
+
+type backupImportedMsg struct {
+	res backup.ImportResult
+	err error
+}
+
+type activeFaceDetectedMsg struct {
+	face string
+}
+
+// profileFlowModel implements Backup Profile and Import Backup as one model with
+// internal steps: pick faces, choose a folder (backup), confirm, work, result.
+type profileFlowModel struct {
+	mode    profileFlowMode
+	step    flowStep
+	cfg     platform.Config
+	version string
+	width   int
+	height  int
+
+	rows     []faceRow
+	filtered []int
+	selected map[string]bool
+	cursor   int
+	offset   int
+
+	backupPath string
+	activeFace string
+	verify     bool
+
+	pathInput   textinput.Model
+	folderInput textinput.Model
+	search      textinput.Model
+	searchOn    bool
+
+	spinner spinner.Model
+	status  string
+	errMsg  string
+
+	resultTitle  string
+	resultDetail []string
+}
+
+func newProfileFlow(mode profileFlowMode, cfg platform.Config, version string, width, height int) profileFlowModel {
+	sp := spinner.New()
+	sp.Spinner = spinner.Dot
+	sp.Style = StyleSecondary
+
+	pi := textinput.New()
+	pi.Prompt = ""
+	pi.TextStyle = StyleText
+	pi.PlaceholderStyle = StyleDim
+	pi.Placeholder = "/sdcard/Download/mux-nf-backup/mux-nf-backup-20261209-1245.zip"
+
+	fi := textinput.New()
+	fi.Prompt = ""
+	fi.TextStyle = StyleText
+	fi.PlaceholderStyle = StyleDim
+	fi.Placeholder = "/sdcard/Download/mux-nf-backup"
+
+	si := textinput.New()
+	si.Prompt = ""
+	si.TextStyle = StyleText
+	si.PlaceholderStyle = StyleDim
+	si.Placeholder = "type to filter..."
+
+	m := profileFlowModel{
+		mode:        mode,
+		step:        stepPick,
+		cfg:         cfg,
+		version:     version,
+		selected:    make(map[string]bool),
+		pathInput:   pi,
+		folderInput: fi,
+		search:      si,
+		spinner:     sp,
+	}
+	if mode == flowImport {
+		m.step = stepPath
+	}
+	m.setSize(width, height)
+
+	// Prefill remembered values from the profile.
+	if conf, err := config.Load(cfg.ConfigFile); err == nil && conf != nil {
+		m.verify = conf.VerifyHash
+		m.folderInput.SetValue(conf.LastBackupDir)
+		if conf.ActiveFont != nil {
+			m.activeFace = conf.ActiveFont.Face
+		}
+	}
+	return m
+}
+
+func (m *profileFlowModel) setSize(width, height int) {
+	if width <= 0 {
+		width = 60
+	}
+	if height <= 0 {
+		height = 24
+	}
+	m.width, m.height = width, height
+	inner := width - 8
+	if inner < 16 {
+		inner = 16
+	}
+	m.pathInput.Width = inner
+	m.folderInput.Width = inner
+	m.search.Width = inner
+}
+
+func (m profileFlowModel) Init() tea.Cmd {
+	return nil
+}
+
+// loadFaces reads the backup zip's manifest (import) or the cache (backup).
+func (m *profileFlowModel) loadFaces() {
+	m.rows = nil
+	m.cursor, m.offset = 0, 0
+	m.errMsg = ""
+	switch m.mode {
+	case flowBackup:
+		faces, err := backup.ScanCache(m.cfg.CacheDir)
+		if err != nil {
+			m.errMsg = err.Error()
+		}
+		for _, f := range faces {
+			m.rows = append(m.rows, faceRow{
+				name: f.Name, archive: f.Archive, entry: f.Entry, size: f.Size,
+				active: f.Name == m.activeFace,
+			})
+		}
+	case flowImport:
+		manifest, err := backup.ReadManifest(m.pathInput.Value())
+		if err != nil {
+			m.errMsg = err.Error()
+			return
+		}
+		m.activeFace = manifest.ActiveFace
+		for _, f := range manifest.Faces {
+			m.rows = append(m.rows, faceRow{
+				name: f.Face, archive: f.Archive, storedPath: f.Path, sha256: f.SHA256, size: f.Size,
+				active: f.Face == manifest.ActiveFace,
+			})
+			m.selected[f.Face] = true // import starts with everything selected
+		}
+	}
+	m.applyFilter()
+	m.step = stepPick
+}
+
+func (m *profileFlowModel) applyFilter() {
+	q := strings.ToLower(strings.TrimSpace(m.search.Value()))
+	m.filtered = m.filtered[:0]
+	for i, row := range m.rows {
+		if q == "" || strings.Contains(strings.ToLower(row.name), q) || strings.Contains(strings.ToLower(row.archive), q) {
+			m.filtered = append(m.filtered, i)
+		}
+	}
+	m.cursor, m.offset = 0, 0
+	m.clamp()
+}
+
+func (m *profileFlowModel) clamp() {
+	n := len(m.filtered)
+	if n == 0 {
+		m.cursor, m.offset = 0, 0
+		return
+	}
+	if m.cursor >= n {
+		m.cursor = n - 1
+	}
+	if m.cursor < 0 {
+		m.cursor = 0
+	}
+	window := m.windowSize()
+	if m.cursor < m.offset {
+		m.offset = m.cursor
+	} else if m.cursor >= m.offset+window {
+		m.offset = m.cursor - window + 1
+	}
+}
+
+func (m profileFlowModel) windowSize() int {
+	n := m.height - 12
+	if n < 3 {
+		n = 3
+	}
+	return n
+}
+
+func (m *profileFlowModel) selectedRows() []faceRow {
+	var out []faceRow
+	for _, row := range m.rows {
+		if m.selected[row.name] {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+func (m profileFlowModel) selectedSize() uint64 {
+	var total uint64
+	for _, row := range m.rows {
+		if m.selected[row.name] {
+			total += row.size
+		}
+	}
+	return total
+}
+
+func (m profileFlowModel) Update(msg tea.Msg) (profileFlowModel, tea.Cmd) {
+	switch msg := msg.(type) {
+	case activeFaceDetectedMsg:
+		if msg.face == "" {
+			return m, nil
+		}
+		m.activeFace = msg.face
+		for i := range m.rows {
+			m.rows[i].active = m.rows[i].name == msg.face
+		}
+		return m, nil
+
+	case backupExportedMsg:
+		if msg.err != nil {
+			m.step = stepResult
+			m.resultTitle = "✗ Backup failed"
+			m.resultDetail = []string{msg.err.Error()}
+			return m, nil
+		}
+		m.step = stepResult
+		m.resultTitle = "✓ Backup exported"
+		m.resultDetail = []string{
+			fmt.Sprintf("%d face(s), %s", msg.count, humanSizeTUI(m.selectedSize())),
+			msg.path,
+			"Active font saved in profile.",
+		}
+		return m, nil
+
+	case backupImportedMsg:
+		if msg.err != nil {
+			m.step = stepResult
+			m.resultTitle = "✗ Import failed"
+			m.resultDetail = []string{msg.err.Error()}
+			return m, nil
+		}
+		m.step = stepResult
+		m.resultTitle = "✓ Backup imported"
+		m.resultDetail = []string{fmt.Sprintf("%d face(s) restored.", len(msg.res.Applied))}
+		if msg.res.ActiveApplied != "" {
+			m.resultDetail = append(m.resultDetail, "Active font applied: "+msg.res.ActiveApplied)
+		}
+		return m, nil
+
+	case spinner.TickMsg:
+		if m.step == stepWorking {
+			var cmd tea.Cmd
+			m.spinner, cmd = m.spinner.Update(msg)
+			return m, cmd
+		}
+
+	case tea.KeyMsg:
+		return m.handleKey(msg)
+	}
+	return m, nil
+}
+
+func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) {
+	key := msg.String()
+
+	switch m.step {
+	case stepPick:
+		if m.searchOn {
+			if key == "esc" {
+				m.searchOn = false
+				m.search.Blur()
+				m.search.SetValue("")
+				m.applyFilter()
+				return m, nil
+			}
+			if key == "enter" {
+				m.searchOn = false
+				m.search.Blur()
+				return m, nil
+			}
+			prev := m.search.Value()
+			var cmd tea.Cmd
+			m.search, cmd = m.search.Update(msg)
+			if m.search.Value() != prev {
+				m.applyFilter()
+			}
+			return m, cmd
+		}
+		switch key {
+		case "/":
+			m.searchOn = true
+			m.search.Focus()
+			return m, textinput.Blink
+		case "esc":
+			return m, func() tea.Msg { return backMsg{} }
+		case "up", "k":
+			m.cursor--
+			m.clamp()
+		case "down", "j":
+			m.cursor++
+			m.clamp()
+		case "pgup":
+			m.cursor -= m.windowSize()
+			m.clamp()
+		case "pgdown":
+			m.cursor += m.windowSize()
+			m.clamp()
+		case " ":
+			if len(m.filtered) > 0 {
+				name := m.rows[m.filtered[m.cursor]].name
+				if m.selected[name] {
+					delete(m.selected, name)
+				} else {
+					m.selected[name] = true
+				}
+			}
+		case "enter":
+			if len(m.selected) == 0 {
+				m.errMsg = "Select at least one face to back up."
+				if m.mode == flowImport {
+					m.errMsg = "Select at least one face to import."
+				}
+				return m, nil
+			}
+			m.errMsg = ""
+			if m.mode == flowBackup {
+				m.step = stepFolder
+				m.folderInput.Focus()
+				return m, textinput.Blink
+			}
+			m.step = stepConfirm
+		}
+		return m, nil
+
+	case stepPath:
+		if key == "esc" {
+			return m, func() tea.Msg { return backMsg{} }
+		}
+		if key == "enter" {
+			if _, err := os.Stat(m.pathInput.Value()); err != nil {
+				m.errMsg = "No backup found at that path. Check the file name and try again."
+				return m, nil
+			}
+			m.loadFaces()
+			if m.errMsg != "" {
+				m.errMsg = "This file is not a Mux-NF backup. Choose a backup zip."
+				m.step = stepPath
+				return m, nil
+			}
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.pathInput, cmd = m.pathInput.Update(msg)
+		return m, cmd
+
+	case stepFolder:
+		if key == "esc" {
+			m.step = stepPick
+			return m, nil
+		}
+		if key == "enter" {
+			dir := strings.TrimSpace(m.folderInput.Value())
+			if err := checkWritable(dir); err != nil {
+				m.errMsg = fmt.Sprintf("Cannot write to %s. Choose another folder.", dir)
+				return m, nil
+			}
+			m.errMsg = ""
+			m.step = stepConfirm
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.folderInput, cmd = m.folderInput.Update(msg)
+		return m, cmd
+
+	case stepConfirm:
+		switch key {
+		case "esc":
+			if m.mode == flowBackup {
+				m.step = stepPick
+			} else {
+				m.step = stepPick
+			}
+		case "enter":
+			m.step = stepWorking
+			m.errMsg = ""
+			m.status = "Exporting..."
+			if m.mode == flowImport {
+				m.status = "Importing..."
+			}
+			if m.mode == flowBackup {
+				return m, tea.Batch(m.spinner.Tick, m.exportCmd())
+			}
+			return m, tea.Batch(m.spinner.Tick, m.importCmd())
+		}
+		return m, nil
+
+	case stepResult:
+		if key == "enter" || key == "esc" {
+			return m, func() tea.Msg { return profileFlowDoneMsg{} }
+		}
+	}
+
+	return m, nil
+}
+
+func checkWritable(dir string) error {
+	if dir == "" {
+		return os.ErrInvalid
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".mux-nf-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	f.Close()
+	return os.Remove(name)
+}
+
+// exportCmd copies faces and refreshes the profile so Restore Profile keeps
+// working from config.json.
+func (m profileFlowModel) exportCmd() tea.Cmd {
+	cfg, rows := m.cfg, m.rows
+	active, dest, version := m.activeFace, strings.TrimSpace(m.folderInput.Value()), m.version
+	selected := m.selectedRows()
+	return func() tea.Msg {
+		faces := make([]backup.Face, 0, len(selected))
+		for _, row := range selected {
+			faces = append(faces, backup.Face{Archive: row.archive, Entry: row.entry, Name: row.name, Size: row.size})
+		}
+		zipPath, err := backup.Export(cfg.CacheDir, dest, faces, active, version, string(cfg.Platform))
+		if err != nil {
+			logger.Write(cfg.LogFile, fmt.Sprintf("Backup export failed: %v", err))
+			return backupExportedMsg{err: err}
+		}
+		saveExportedProfile(cfg, rows, active, dest)
+		logger.Write(cfg.LogFile, fmt.Sprintf("Exported %d faces to %s.", len(faces), zipPath))
+		return backupExportedMsg{path: zipPath, count: len(faces)}
+	}
+}
+
+func saveExportedProfile(cfg platform.Config, rows []faceRow, active, dest string) {
+	conf, err := config.Load(cfg.ConfigFile)
+	if err != nil || conf == nil {
+		conf = &config.AppConfig{}
+	}
+	seen := make(map[string]bool)
+	conf.CachedFonts = nil
+	for _, row := range rows {
+		if !seen[row.archive] {
+			conf.CachedFonts = append(conf.CachedFonts, row.archive)
+			seen[row.archive] = true
+		}
+	}
+	if active != "" {
+		conf.ActiveFont = &config.ActiveFont{Face: active}
+	}
+	conf.LastBackupDir = dest
+	if err := config.Save(cfg.ConfigFile, *conf); err != nil {
+		logger.Write(cfg.LogFile, fmt.Sprintf("Could not save backup folder: %v", err))
+	}
+}
+
+func (m profileFlowModel) importCmd() tea.Cmd {
+	file, cfg, verify := m.pathInput.Value(), m.cfg, m.verify
+	selected := make([]string, 0, len(m.selected))
+	for _, row := range m.rows {
+		if m.selected[row.name] {
+			selected = append(selected, row.name)
+		}
+	}
+	return func() tea.Msg {
+		res, err := backup.Import(file, selected, cfg, verify)
+		if err == nil {
+			logger.Write(cfg.LogFile, fmt.Sprintf("Imported %d faces from %s.", len(res.Applied), file))
+		}
+		return backupImportedMsg{res: res, err: err}
+	}
+}
+
+// detectActiveFaceCmd resolves the applied face off the UI thread.
+func detectActiveFaceCmd(cfg platform.Config, archives []string) tea.Cmd {
+	return func() tea.Msg {
+		_, face, _, ok := installer.FindActiveFont(cfg, cfg.CacheDir, archives)
+		if !ok {
+			return activeFaceDetectedMsg{}
+		}
+		return activeFaceDetectedMsg{face: filepath.Base(face)}
+	}
+}
+
+func (m profileFlowModel) View() string {
+	var b strings.Builder
+	title := "Backup Profile"
+	if m.mode == flowImport {
+		title = "Import Backup"
+	}
+	b.WriteString("  " + StyleTitle.Render(title) + "\n\n")
+
+	switch m.step {
+	case stepPath:
+		b.WriteString("  " + StyleText.Render("Backup file:") + "\n")
+		b.WriteString("  " + m.pathInput.View() + "\n\n")
+		if m.errMsg != "" {
+			b.WriteString("  " + StyleError.Render(m.errMsg) + "\n\n")
+		}
+		b.WriteString("  " + StyleDim.Render("[Enter] Open • [Esc] Back") + "\n")
+
+	case stepPick:
+		b.WriteString("  " + StyleText.Render("Select faces to back up") + "\n\n")
+		if m.mode == flowImport {
+			b.WriteString("  " + StyleText.Render("Select faces to import") + "\n\n")
+		}
+		b.WriteString(m.listView())
+		b.WriteString("\n")
+		if len(m.rows) > 0 {
+			b.WriteString("  " + StylePrimary.Render(m.countLine()) + "\n")
+		}
+		if m.errMsg != "" {
+			b.WriteString("  " + StyleError.Render(m.errMsg) + "\n")
+		}
+		b.WriteString("  " + StyleDim.Render(ansi.Wrap(m.pickHelp(), maxW(m.width-4, 24), " ")) + "\n")
+
+	case stepFolder:
+		b.WriteString("  " + StyleText.Render("Folder:") + "\n")
+		b.WriteString("  " + m.folderInput.View() + "\n\n")
+		b.WriteString("  " + StyleDim.Render("The folder is created if it does not exist.") + "\n\n")
+		if m.errMsg != "" {
+			b.WriteString("  " + StyleError.Render(ansi.Wrap(m.errMsg, maxW(m.width-4, 24), " ")) + "\n\n")
+		}
+		b.WriteString("  " + StyleDim.Render("[Enter] Continue • [Esc] Back") + "\n")
+
+	case stepConfirm:
+		b.WriteString(m.confirmView())
+
+	case stepWorking:
+		b.WriteString(fmt.Sprintf("  %s  %s\n", m.spinner.View(), StyleText.Render(m.status)))
+
+	case stepResult:
+		b.WriteString("  " + StyleSuccess.Render(m.resultTitle) + "\n\n")
+		for _, line := range m.resultDetail {
+			for _, wrapped := range strings.Split(ansi.Wrap(line, maxW(m.width-4, 24), " "), "\n") {
+				b.WriteString("  " + StyleText.Render(wrapped) + "\n")
+			}
+		}
+		b.WriteString("\n  " + StyleDim.Render("[Enter] Back to menu") + "\n")
+	}
+	return b.String()
+}
+
+func (m profileFlowModel) listView() string {
+	var b strings.Builder
+	window := m.windowSize()
+	if len(m.filtered) == 0 {
+		msg := "No cached fonts to back up. Install a font first."
+		if m.mode == flowImport {
+			msg = "This backup contains no font files."
+		}
+		b.WriteString("  " + StyleError.Render(msg) + "\n")
+		for i := 1; i < window; i++ {
+			b.WriteString("\n")
+		}
+		return b.String()
+	}
+
+	if m.searchOn {
+		box := StyleSearchBox.Width(maxW(m.width-10, 24)).Render(StyleSecondary.Render("Search: ") + m.search.View())
+		for _, line := range strings.Split(box, "\n") {
+			b.WriteString("  " + line + "\n")
+		}
+		b.WriteString("\n")
+	}
+
+	end := m.offset + window
+	if end > len(m.filtered) {
+		end = len(m.filtered)
+	}
+	for i := m.offset; i < end; i++ {
+		row := m.rows[m.filtered[i]]
+		highlighted := i == m.cursor
+		cursor := "  "
+		if highlighted {
+			cursor = StyleAccent.Render("❯ ")
+		}
+		marker := StyleDim.Render("○ ")
+		if m.selected[row.name] {
+			marker = StyleSecondary.Render("● ")
+		}
+		nameStyle := StyleText
+		if highlighted {
+			nameStyle = StyleSecondary
+		}
+		line := fmt.Sprintf("%s%s%s", cursor, marker, nameStyle.Render(row.name))
+		if m.width >= 40 {
+			line += "  " + StyleDim.Render(row.archive)
+		}
+		line += "  " + StylePrimary.Render(humanSizeTUI(row.size))
+		if row.active {
+			if m.selected[row.name] {
+				line += StyleSuccess.Render(" ★ active")
+			} else {
+				line += StyleAccent.Render(" ★ active")
+			}
+		}
+		if m.width < 60 {
+			line = ansi.Truncate(line, maxW(m.width-4, 24), "…")
+		}
+		b.WriteString("  " + line + "\n")
+	}
+	for i := end - m.offset; i < window; i++ {
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func (m profileFlowModel) countLine() string {
+	end := m.offset + m.windowSize()
+	if end > len(m.filtered) {
+		end = len(m.filtered)
+	}
+	line := fmt.Sprintf("Showing %d–%d of %d • %d selected • %s",
+		m.offset+1, end, len(m.filtered), len(m.selected), humanSizeTUI(m.selectedSize()))
+	return line
+}
+
+func (m profileFlowModel) pickHelp() string {
+	return "[↑↓] Navigate • [Space] Toggle • [Enter] Continue • [/] Search • [Esc] Back"
+}
+
+func (m profileFlowModel) confirmView() string {
+	var b strings.Builder
+	selected := m.selectedRows()
+	if m.mode == flowBackup {
+		b.WriteString("  " + StyleWarning.Render(fmt.Sprintf("Export %d faces (%s)?", len(selected), humanSizeTUI(m.selectedSize()))) + "\n\n")
+		archives := make(map[string]bool)
+		for _, row := range selected {
+			archives[row.archive] = true
+		}
+		var names []string
+		for a := range archives {
+			names = append(names, a)
+		}
+		b.WriteString("  " + StyleText.Render("From   : ") + StyleDim.Render(strings.Join(names, ", ")) + "\n")
+		b.WriteString("  " + StyleText.Render("Folder : ") + StyleDim.Render(m.folderInput.Value()) + "\n")
+		if m.activeFace != "" {
+			b.WriteString("  " + StyleText.Render("Active : ") + StyleSuccess.Render(m.activeFace) + "\n")
+		}
+		b.WriteString("\n  " + StyleDim.Render("[Enter] Export • [Esc] Cancel") + "\n")
+		return b.String()
+	}
+
+	b.WriteString("  " + StyleWarning.Render(fmt.Sprintf("Import %d faces (%s)?", len(selected), humanSizeTUI(m.selectedSize()))) + "\n\n")
+	if m.activeFace != "" {
+		b.WriteString("  " + StyleText.Render("Active : ") + StyleSuccess.Render(m.activeFace+" (will be applied)") + "\n")
+	}
+	b.WriteString("\n  " + StyleDim.Render("[Enter] Import • [Esc] Cancel") + "\n")
+	return b.String()
+}
+
+func humanSizeTUI(n uint64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := uint64(unit), 0
+	for v := n / unit; v >= unit; v /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+func maxW(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

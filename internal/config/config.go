@@ -17,9 +17,10 @@ type ActiveFont struct {
 
 // AppConfig represents the persisted user profile backup.
 type AppConfig struct {
-	CachedFonts []string    `json:"cachedFonts"`
-	ActiveFont  *ActiveFont `json:"activeFont,omitempty"`
-	VerifyHash  bool        `json:"verifyHash"`
+	CachedFonts   []string    `json:"cachedFonts"`
+	ActiveFont    *ActiveFont `json:"activeFont,omitempty"`
+	VerifyHash    bool        `json:"verifyHash"`
+	LastBackupDir string      `json:"lastBackupDir,omitempty"`
 }
 
 // Save writes the profile configuration to disk as formatted JSON.

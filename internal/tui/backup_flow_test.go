@@ -1,0 +1,125 @@
+package tui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/Razael-Fox/Mux-NF/internal/backup"
+	"github.com/Razael-Fox/Mux-NF/internal/platform"
+)
+
+func testProfileConfig(t *testing.T) (platform.Config, string) {
+	t.Helper()
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "cache")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFontZip(t, filepath.Join(cache, "FiraCode.zip"), map[string]string{
+		"FiraCodeNerdFont-Regular.ttf": "regular",
+		"FiraCodeNerdFont-Bold.ttf":    "bold",
+	})
+	cfg := platform.Config{
+		Platform:   platform.Termux,
+		CacheDir:   cache,
+		FontDest:   filepath.Join(dir, ".termux", "font.ttf"),
+		ConfigFile: filepath.Join(dir, "config.json"),
+		LogFile:    filepath.Join(dir, "logs.txt"),
+	}
+	return cfg, dir
+}
+
+func TestProfileFlowBackupExports(t *testing.T) {
+	cfg, dir := testProfileConfig(t)
+	m := newProfileFlow(flowBackup, cfg, "2.3.2", 80, 24)
+	m.loadFaces()
+	if len(m.rows) != 2 {
+		t.Fatalf("expected 2 faces, got %d", len(m.rows))
+	}
+
+	// Nothing selected: inline error, still on the picker.
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.step != stepPick || !strings.Contains(m.errMsg, "at least one") {
+		t.Fatalf("expected inline error on empty selection, step=%v err=%q", m.step, m.errMsg)
+	}
+
+	for _, row := range m.rows {
+		m.selected[row.name] = true
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.step != stepFolder {
+		t.Fatalf("expected folder step, got %v", m.step)
+	}
+
+	out := filepath.Join(dir, "out")
+	m.folderInput.SetValue(out)
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.step != stepConfirm {
+		t.Fatalf("expected confirm step, got %v (err %q)", m.step, m.errMsg)
+	}
+
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.step != stepWorking {
+		t.Fatalf("expected working step, got %v", m.step)
+	}
+	m, _ = m.Update(m.exportCmd()())
+	if m.step != stepResult || !strings.Contains(m.resultTitle, "exported") {
+		t.Fatalf("unexpected result: step=%v title=%q detail=%v", m.step, m.resultTitle, m.resultDetail)
+	}
+	entries, err := os.ReadDir(out)
+	if err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), "mux-nf-backup-") {
+		t.Fatalf("backup artifact missing: %v %v", entries, err)
+	}
+}
+
+func TestProfileFlowImportAppliesFaces(t *testing.T) {
+	cfg, dir := testProfileConfig(t)
+	faces, err := backup.ScanCache(cfg.CacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out")
+	zipPath, err := backup.Export(cfg.CacheDir, out, faces, "FiraCodeNerdFont-Regular.ttf", "2.3.2", "termux")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m := newProfileFlow(flowImport, cfg, "2.3.2", 80, 24)
+	if m.step != stepPath {
+		t.Fatalf("import should start at the path step, got %v", m.step)
+	}
+	m.pathInput.SetValue(zipPath)
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.step != stepPick || len(m.rows) != 2 || len(m.selected) != 2 {
+		t.Fatalf("expected 2 pre-selected faces, step=%v rows=%d selected=%d", m.step, len(m.rows), len(m.selected))
+	}
+
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.step != stepConfirm {
+		t.Fatalf("expected confirm, got %v", m.step)
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(m.importCmd()())
+	if m.step != stepResult || !strings.Contains(m.resultTitle, "imported") {
+		t.Fatalf("unexpected result: step=%v title=%q detail=%v", m.step, m.resultTitle, m.resultDetail)
+	}
+	if _, err := os.Stat(cfg.FontDest); err != nil {
+		t.Fatalf("font not applied: %v", err)
+	}
+
+	// Enter on the result closes the flow back to the menu.
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("expected a done command")
+	}
+	app := NewApp(cfg, "2.3.2")
+	app.screen = screenProfileFlow
+	mm, _ := app.Update(cmd())
+	if mm.(AppModel).screen != screenMenu {
+		t.Fatalf("done should return to menu, got %v", mm.(AppModel).screen)
+	}
+}
