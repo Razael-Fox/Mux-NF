@@ -62,6 +62,13 @@ type cacheClearedMsg struct {
 	err error
 }
 
+// backupDoneMsg reports the result of a background profile backup.
+type backupDoneMsg struct {
+	count  int
+	active string
+	err    error
+}
+
 type clearBannerMsg struct{}
 
 // AppModel is the root Bubbletea model managing screen routing and global state.
@@ -93,6 +100,10 @@ type AppModel struct {
 
 	// pendingRestore holds cached fonts awaiting restore confirmation.
 	pendingRestore []github.FontAsset
+	// pendingActive is the backed-up active font to re-apply after restore;
+	// pendingVerifyHash enables its checksum check.
+	pendingActive     *config.ActiveFont
+	pendingVerifyHash bool
 }
 
 // detectInitialTermSize resolves terminal dimensions from COLUMNS/COLUMN and HEIGHT/LINES
@@ -197,6 +208,25 @@ func clearCacheCmd(cacheDir, logFile string) tea.Cmd {
 	}
 }
 
+// backupProfileCmd saves the cached archive list plus, on Termux, the active
+// font identity. Hashing runs off the UI thread; verifyHash is preserved.
+func backupProfileCmd(cfg platform.Config, names []string, verify bool) tea.Cmd {
+	return func() tea.Msg {
+		profile := config.AppConfig{CachedFonts: names, VerifyHash: verify}
+		active := ""
+		if archive, face, hash, ok := installer.FindActiveFont(cfg, cfg.CacheDir, names); ok {
+			profile.ActiveFont = &config.ActiveFont{Archive: archive, Face: face, Hash: hash}
+			active = filepath.Base(face)
+		}
+		if err := config.Save(cfg.ConfigFile, profile); err != nil {
+			logger.Write(cfg.LogFile, fmt.Sprintf("Backup failed: %v", err))
+			return backupDoneMsg{err: err}
+		}
+		logger.Write(cfg.LogFile, fmt.Sprintf("Backed up profile with %d cached fonts (active font: %s).", len(names), active))
+		return backupDoneMsg{count: len(names), active: active}
+	}
+}
+
 func scheduleBannerClear() tea.Cmd {
 	return tea.Tick(3*time.Second, func(time.Time) tea.Msg {
 		return clearBannerMsg{}
@@ -251,6 +281,16 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.statusBanner = ""
 		m.errorBanner = ""
 		return m, nil
+
+	case backupDoneMsg:
+		if msg.err != nil {
+			m.errorBanner = "Backup failed."
+		} else if msg.active != "" {
+			m.statusBanner = fmt.Sprintf("Profile backed up (%d cached fonts, active: %s)!", msg.count, msg.active)
+		} else {
+			m.statusBanner = fmt.Sprintf("Profile backed up (%d cached fonts)!", msg.count)
+		}
+		return m, scheduleBannerClear()
 
 	case backMsg:
 		// Dynamic back handling: return to the screen that opened the current
@@ -378,14 +418,12 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for _, f := range cached {
 				names = append(names, f.Name)
 			}
-			if err := config.Save(m.cfg.ConfigFile, config.AppConfig{CachedFonts: names}); err != nil {
-				logger.Write(m.cfg.LogFile, fmt.Sprintf("Backup failed: %v", err))
-				m.errorBanner = "Backup failed."
-				return m, scheduleBannerClear()
+			// Preserve the opt-in checksum setting across backups.
+			verify := false
+			if conf, err := config.Load(m.cfg.ConfigFile); err == nil && conf != nil {
+				verify = conf.VerifyHash
 			}
-			logger.Write(m.cfg.LogFile, fmt.Sprintf("Backed up profile with %d cached fonts.", len(names)))
-			m.statusBanner = fmt.Sprintf("Profile backed up (%d cached fonts)!", len(names))
-			return m, scheduleBannerClear()
+			return m, backupProfileCmd(m.cfg, names, verify)
 
 		case ActionRestore:
 			conf, err := config.Load(m.cfg.ConfigFile)
@@ -400,9 +438,19 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					DownloadURL: github.DirectDownloadBase + name,
 				})
 			}
+			// The active font only exists on Termux (single-file setup).
+			m.pendingActive = nil
+			m.pendingVerifyHash = conf.VerifyHash
+			if conf.ActiveFont != nil && m.cfg.Platform == platform.Termux {
+				m.pendingActive = conf.ActiveFont
+			}
 			// Restore Profile Menu: confirm before restoring (restore profile handler).
 			m.pendingRestore = toRestore
-			m.confirm = newConfirmModel(fmt.Sprintf("Restore %d cached font(s) from profile?", len(toRestore)), m.width)
+			message := fmt.Sprintf("Restore %d cached font(s) from profile?", len(toRestore))
+			if m.pendingActive != nil {
+				message += fmt.Sprintf("\nActive font: %s (will be re-applied)", filepath.Base(m.pendingActive.Face))
+			}
+			m.confirm = newConfirmModel(message, m.width)
 			m.navigateTo(screenRestoreConfirm)
 			return m, nil
 
@@ -485,6 +533,15 @@ func (m *AppModel) startRestore() tea.Cmd {
 	m.progress = newProgressModel(m.cfg, m.pendingRestore, m.width, m.height)
 	m.progress.askInstallConfirm = false
 	m.progress.askFileChoice = false
+	m.progress.holdResult = true
+	if m.pendingActive != nil {
+		m.progress.active = &activeFontJob{
+			archive: m.pendingActive.Archive,
+			face:    m.pendingActive.Face,
+			hash:    m.pendingActive.Hash,
+			verify:  m.pendingVerifyHash,
+		}
+	}
 	m.navigateTo(screenProcessing)
 	return m.progress.start()
 }

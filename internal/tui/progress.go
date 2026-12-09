@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Razael-Fox/Mux-NF/internal/downloader"
@@ -47,6 +49,15 @@ type decisionRequest struct {
 	asset string
 }
 
+// activeFontJob re-applies the font that was active when the profile was
+// backed up, after the cached archives have been restored.
+type activeFontJob struct {
+	archive string
+	face    string
+	hash    string
+	verify  bool
+}
+
 type processEvent struct {
 	index     int
 	state     itemState
@@ -71,6 +82,20 @@ type progressMsg processEvent
 
 type finishProcessingMsg struct{}
 
+// resultTickMsg advances the scrolling restore-result text.
+type resultTickMsg struct{}
+
+const (
+	resultTickInterval = 120 * time.Millisecond
+	// resultPauseTicks is the minimum pause at each end of the marquee; the
+	// longer the text, the longer the reader gets.
+	resultPauseTicks = 8
+)
+
+func resultTick() tea.Cmd {
+	return tea.Tick(resultTickInterval, func(time.Time) tea.Msg { return resultTickMsg{} })
+}
+
 type progressModel struct {
 	cfg        platform.Config
 	fonts      []github.FontAsset
@@ -92,6 +117,15 @@ type progressModel struct {
 	// askFileChoice enables the Termux font-file picker after the user chooses
 	// to install now. Restore-profile batches disable it.
 	askFileChoice bool
+	// active is re-applied after the queue; holdResult keeps the final result
+	// on screen until the user dismisses it (restore profile).
+	active      *activeFontJob
+	holdResult  bool
+	finalStatus string
+	finalKind   statusKind
+	// resultFrame drives the left-scrolling (marquee) restore result.
+	resultAnimating bool
+	resultFrame     int
 
 	panel []panelEntry
 
@@ -155,7 +189,7 @@ func (m *progressModel) start() tea.Cmd {
 	m.choiceCh = make(chan string, 1)
 	m.decisionCh = make(chan bool, 1)
 
-	go runProcessQueue(ctx, m.cfg, m.fonts, m.choiceCh, m.decisionCh, m.askInstallConfirm, m.askFileChoice, m.ch)
+	go runProcessQueue(ctx, m.cfg, m.fonts, m.choiceCh, m.decisionCh, m.askInstallConfirm, m.askFileChoice, m.active, m.ch)
 	return waitForProcessEvent(m.ch)
 }
 
@@ -181,7 +215,7 @@ func needsFontChoice(cfg platform.Config, files []installer.FontFile) bool {
 	return cfg.Platform == platform.Termux && len(files) > 1
 }
 
-func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.FontAsset, choiceCh <-chan string, decisionCh <-chan bool, askInstallConfirm, askFileChoice bool, ch chan<- processEvent) {
+func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.FontAsset, choiceCh <-chan string, decisionCh <-chan bool, askInstallConfirm, askFileChoice bool, active *activeFontJob, ch chan<- processEvent) {
 	defer close(ch)
 
 	for i, font := range fonts {
@@ -372,13 +406,52 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 		}
 	}
 
+	lastIdx := len(fonts) - 1
+	finalStatus := "Completed!"
+	finalKind := statusInfo
+	if active != nil && ctx.Err() == nil {
+		finalStatus, finalKind = applyActiveFont(ctx, cfg, active, lastIdx, ch)
+	}
+
 	ch <- processEvent{
-		index:    len(fonts) - 1,
+		index:    lastIdx,
 		state:    itemDone,
-		status:   "Completed!",
+		status:   finalStatus,
+		kind:     finalKind,
 		progress: 1.0,
 		allDone:  true,
 	}
+}
+
+// applyActiveFont re-applies the backed-up active face after a restore. The
+// archive is restored from the cache or downloaded; with verify enabled, a
+// hash mismatch skips it instead of installing corrupt bytes. It reports the
+// final status line and its kind.
+func applyActiveFont(ctx context.Context, cfg platform.Config, job *activeFontJob, index int, ch chan<- processEvent) (string, statusKind) {
+	ch <- processEvent{index: index, state: itemActive, status: "Re-applying active font...", progress: 1.0}
+
+	zipPath := filepath.Join(cfg.CacheDir, job.archive)
+	if _, err := os.Stat(zipPath); os.IsNotExist(err) {
+		if err := downloader.Download(ctx, github.DirectDownloadBase+job.archive, zipPath, nil); err != nil {
+			logger.Write(cfg.LogFile, fmt.Sprintf("Failed to download active font archive %s: %v", job.archive, err))
+			return "Active font not restored. Choose it in Switch Active Font.", statusError
+		}
+	}
+
+	if job.verify && job.hash != "" {
+		got, ok := installer.EntryHash(zipPath, job.face)
+		if !ok || got != job.hash {
+			logger.Write(cfg.LogFile, fmt.Sprintf("Checksum mismatch for active font in %s; restore skipped it.", job.archive))
+			return fmt.Sprintf("Checksum mismatch for %s. The backup may be corrupt. Restore skipped it.", job.archive), statusError
+		}
+	}
+
+	if err := installer.InstallSelected(zipPath, job.face, cfg, nil); err != nil {
+		logger.Write(cfg.LogFile, fmt.Sprintf("Failed to re-apply active font %s: %v", job.face, err))
+		return "Active font not restored. Choose it in Switch Active Font.", statusError
+	}
+	logger.Write(cfg.LogFile, fmt.Sprintf("Re-applied active font %s from %s.", job.face, job.archive))
+	return "Active font re-applied: " + path.Base(job.face), statusInfo
 }
 
 func (m *progressModel) addExtracted(name string) {
@@ -483,6 +556,8 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 
 		if ev.allDone {
 			m.finished = true
+			m.finalStatus = ev.status
+			m.finalKind = kind
 			if m.errCount > 0 && m.lastFailure != "" {
 				// Keep a clear reason visible instead of hiding it behind "Completed".
 				m.statusText = m.lastFailure
@@ -490,6 +565,16 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 			}
 			animating := m.statusKind.animates()
 			m.glowActive = animating
+			if m.holdResult {
+				// Restore results stay until dismissed; long text scrolls left.
+				m.glowActive = false
+				if ansi.StringWidth(m.statusText) > m.statusWidth() {
+					m.resultAnimating = true
+					m.resultFrame = 0
+					return m, resultTick()
+				}
+				return m, nil
+			}
 			delay := 2500 * time.Millisecond
 			if m.errCount > 0 {
 				delay = 4 * time.Second
@@ -518,6 +603,13 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 		m.glowFrame++
 		return m, glowTick()
 
+	case resultTickMsg:
+		if !m.resultAnimating {
+			return m, nil
+		}
+		m.resultFrame++
+		return m, resultTick()
+
 	case tea.KeyMsg:
 		if m.deciding {
 			return m.handleDecisionKey(msg)
@@ -526,6 +618,7 @@ func (m progressModel) Update(msg tea.Msg) (progressModel, tea.Cmd) {
 			return m.handleChoiceKey(msg)
 		}
 		if m.finished && (msg.String() == "enter" || msg.String() == "esc" || msg.String() == " ") {
+			m.resultAnimating = false
 			return m, func() tea.Msg { return finishProcessingMsg{} }
 		}
 		if msg.String() == "esc" {
@@ -710,6 +803,56 @@ func (m progressModel) View() string {
 	return m.progressView()
 }
 
+// statusWidth is the space available for the status text.
+func (m progressModel) statusWidth() int {
+	w := m.termWidth - 14
+	if w < 12 {
+		w = 12
+	}
+	return w
+}
+
+// marqueeGap separates the end of the text from its restart while looping.
+const marqueeGap = 6
+
+// marqueeWindow returns a width-wide slice of s that scrolls left and loops
+// seamlessly (the start follows the end), pausing briefly each time the start
+// is in view. The pause grows with the text so it can be read.
+func (m progressModel) marqueeWindow(s string, width int) string {
+	runes := []rune(s)
+	if width <= 0 || len(runes) <= width {
+		return s
+	}
+	loop := append(append([]rune{}, runes...), []rune(strings.Repeat(" ", marqueeGap))...)
+	period := len(loop)
+	pause := resultPauseTicks + len(runes)/6
+	f := m.resultFrame % (pause + period)
+	off := 0
+	if f >= pause {
+		off = f - pause
+	}
+	out := make([]rune, width)
+	for i := range out {
+		out[i] = loop[(off+i)%period]
+	}
+	// shortcut: rune count stands in for display cells; status text is ASCII.
+	return string(out)
+}
+
+// fadeStatus dims the outermost characters so the marquee edges blend into the
+// terminal background instead of being cut off. Terminals have no alpha, so
+// faint is the portable fade.
+func fadeStatus(text string, style lipgloss.Style, fade int) string {
+	runes := []rune(text)
+	if fade <= 0 || len(runes) <= fade*2 {
+		return style.Render(text)
+	}
+	faint := style.Faint(true)
+	return faint.Render(string(runes[:fade])) +
+		style.Render(string(runes[fade:len(runes)-fade])) +
+		faint.Render(string(runes[len(runes)-fade:]))
+}
+
 func (m progressModel) progressView() string {
 	var b strings.Builder
 	maxLineW := m.termWidth - 4
@@ -754,21 +897,47 @@ func (m progressModel) progressView() string {
 				kind = statusError
 			}
 			statusStyle = statusStyleForKind(kind)
+		} else if m.finalStatus != "" && m.finalStatus != "Completed!" {
+			statusMsg = m.finalStatus
+			kind = m.finalKind
+			statusStyle = statusStyleForKind(kind)
+			if kind == statusInfo {
+				statusStyle = StyleSuccess
+			}
+		} else if m.holdResult {
+			statusMsg = "Profile restored"
+			statusStyle = StyleSuccess
+			kind = statusInfo
 		} else {
 			statusMsg = "All fonts installed successfully!"
 			statusStyle = StyleSuccess
 			kind = statusInfo
 		}
 	}
-	statusLabel := ansi.Truncate(statusMsg, maxLineW-10, "…")
-	statusRendered := statusStyle.Render(statusLabel)
-	if m.glowActive && kind.animates() {
-		statusRendered = renderStatusText(kind, statusLabel, m.glowFrame)
+	statusWidth := maxLineW - 10
+	if statusWidth < 12 {
+		statusWidth = 12
 	}
-	b.WriteString(fmt.Sprintf("  %s  %s\n\n",
-		StyleDim.Render("Status :"),
-		statusRendered,
-	))
+	if m.finished && m.holdResult {
+		// Long restore results scroll left like a store display, pausing at
+		// the start so the message can be read.
+		statusLabel := m.marqueeWindow(statusMsg, statusWidth)
+		fade := 0
+		if len([]rune(statusMsg)) > statusWidth {
+			fade = 3
+		}
+		b.WriteString(fmt.Sprintf("  %s  %s\n\n", StyleDim.Render("Status :"), fadeStatus(statusLabel, statusStyle, fade)))
+	} else {
+		statusLabel := ansi.Truncate(statusMsg, statusWidth, "…")
+		statusRendered := statusStyle.Render(statusLabel)
+		if m.glowActive && kind.animates() {
+			statusRendered = renderStatusText(kind, statusLabel, m.glowFrame)
+		}
+		b.WriteString(fmt.Sprintf("  %s  %s\n\n",
+			StyleDim.Render("Status :"),
+			statusRendered,
+		))
+	}
 
 	barWidth := m.termWidth - 12
 	if barWidth < 14 {
@@ -803,6 +972,9 @@ func (m progressModel) progressView() string {
 	}
 	if showNote {
 		maxItems -= 4
+	}
+	if m.holdResult {
+		maxItems -= 2
 	}
 	if maxItems < 3 {
 		maxItems = 3
@@ -855,6 +1027,10 @@ func (m progressModel) progressView() string {
 	if showNote {
 		noteText := StyleWarning.Render("Note: On Termux, only one font is active at a time. Archives with several faces ask which .ttf/.otf file to apply.")
 		b.WriteString("\n" + renderWrappedBox(StyleNoteBox, noteText, m.termWidth, 2))
+	}
+
+	if m.finished && m.holdResult {
+		b.WriteString("\n  " + StyleDim.Render("[Enter] Continue"))
 	}
 
 	return b.String()

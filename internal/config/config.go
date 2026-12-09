@@ -6,9 +6,20 @@ import (
 	"path/filepath"
 )
 
+// ActiveFont identifies the font applied on Termux: the cached archive it came
+// from and the face (.ttf/.otf entry) inside it. Hash is the face's SHA-256 and
+// is only checked on restore when VerifyHash is enabled.
+type ActiveFont struct {
+	Archive string `json:"archive"`
+	Face    string `json:"face"`
+	Hash    string `json:"hash,omitempty"`
+}
+
 // AppConfig represents the persisted user profile backup.
 type AppConfig struct {
-	CachedFonts []string `json:"cachedFonts"`
+	CachedFonts []string    `json:"cachedFonts"`
+	ActiveFont  *ActiveFont `json:"activeFont,omitempty"`
+	VerifyHash  bool        `json:"verifyHash"`
 }
 
 // Save writes the profile configuration to disk as formatted JSON.

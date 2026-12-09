@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Razael-Fox/Mux-NF/internal/github"
 	"github.com/Razael-Fox/Mux-NF/internal/installer"
@@ -64,7 +65,7 @@ func TestRunProcessQueueTermuxAppliesChosenFile(t *testing.T) {
 	ch := make(chan processEvent, 64)
 	choiceCh := make(chan string, 1)
 	decisionCh := make(chan bool, 1)
-	go runProcessQueue(context.Background(), cfg, []github.FontAsset{{Name: "FiraCode.zip"}}, choiceCh, decisionCh, true, true, ch)
+	go runProcessQueue(context.Background(), cfg, []github.FontAsset{{Name: "FiraCode.zip"}}, choiceCh, decisionCh, true, true, nil, ch)
 
 	sawChoice := false
 	sawExtract := false
@@ -339,5 +340,93 @@ func TestAppProcessingWithExtractedPanelFitsScreen(t *testing.T) {
 	}
 	if !strings.Contains(view, "╮") || !strings.Contains(view, "╯") {
 		t.Fatalf("expected intact box borders in narrow terminal view:\n%s", view)
+	}
+}
+
+func TestRunProcessQueueReappliesActiveFont(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "cache")
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fontDest := filepath.Join(dir, ".termux", "font.ttf")
+	zipPath := filepath.Join(cacheDir, "FiraCode.zip")
+	writeFontZip(t, zipPath, map[string]string{
+		"FiraCodeNerdFont-Regular.ttf": "regular-data",
+		"FiraCodeNerdFont-Bold.ttf":    "bold-data",
+	})
+
+	cfg := platform.Config{
+		Platform: platform.Termux,
+		CacheDir: cacheDir,
+		FontDest: fontDest,
+		LogFile:  filepath.Join(dir, "logs.txt"),
+	}
+
+	ch := make(chan processEvent, 64)
+	job := &activeFontJob{archive: "FiraCode.zip", face: "FiraCodeNerdFont-Bold.ttf"}
+	go runProcessQueue(context.Background(), cfg, []github.FontAsset{{Name: "FiraCode.zip"}}, nil, nil, false, false, job, ch)
+
+	finalStatus := ""
+	for ev := range ch {
+		if ev.allDone {
+			finalStatus = ev.status
+		}
+	}
+	if finalStatus != "Active font re-applied: FiraCodeNerdFont-Bold.ttf" {
+		t.Fatalf("unexpected final status: %q", finalStatus)
+	}
+	got, err := os.ReadFile(fontDest)
+	if err != nil {
+		t.Fatalf("read applied font: %v", err)
+	}
+	if string(got) != "bold-data" {
+		t.Fatalf("expected the backed-up active face, got %q", string(got))
+	}
+}
+
+func TestProgressRestoreResultMarquees(t *testing.T) {
+	m := newProgressModel(platform.Config{Platform: platform.Termux}, []github.FontAsset{{Name: "JetBrainsMono.zip"}}, 50, 24)
+	m.finished = true
+	m.holdResult = true
+	m.finalStatus = "Checksum mismatch for JetBrainsMono.zip. The backup may be corrupt. Restore skipped it."
+	m.finalKind = statusError
+
+	const width = 36
+	runes := []rune(m.finalStatus)
+	period := len(runes) + marqueeGap
+	pause := resultPauseTicks + len(runes)/6
+
+	m.resultFrame = 0
+	start := m.marqueeWindow(m.finalStatus, width)
+	if !strings.HasPrefix(start, "Checksum mismatch") {
+		t.Fatalf("start window should show the beginning, got %q", start)
+	}
+
+	// Near the end, the window already shows the restart behind it.
+	m.resultFrame = pause + period - 1
+	if got := m.marqueeWindow(m.finalStatus, width); !strings.Contains(got, "Checksum") {
+		t.Fatalf("loop should continue into the start, got %q", got)
+	}
+
+	// After one full loop it pauses on the start again.
+	m.resultFrame = pause + period
+	if got := m.marqueeWindow(m.finalStatus, width); got != start {
+		t.Fatalf("expected the start after a loop, got %q", got)
+	}
+
+	if got := m.marqueeWindow("short", width); got != "short" {
+		t.Fatalf("text that fits must not scroll, got %q", got)
+	}
+
+	// No TTY in tests strips styles, so assert the fade keeps the text intact.
+	if faded := fadeStatus("abcdef", StyleText, 1); ansi.Strip(faded) != "abcdef" {
+		t.Fatalf("fade must not alter the text, got %q", faded)
+	}
+
+	m.resultFrame = 0
+	view := m.View()
+	if !strings.Contains(view, "Checksum mismatch") || !strings.Contains(view, "[Enter] Continue") {
+		t.Fatalf("unexpected view:\n%s", view)
 	}
 }

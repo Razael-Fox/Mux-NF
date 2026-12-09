@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -238,5 +239,52 @@ func TestNavigationTipsBracketized(t *testing.T) {
 	app := NewApp(platform.Config{}, "2.0.0")
 	if !strings.Contains(app.View(), "[Enter]") || !strings.Contains(app.View(), "[↑↓]") {
 		t.Fatalf("main menu tips missing []:\n%s", app.View())
+	}
+}
+
+// --- backup remembers the active font ---
+
+func TestBackupProfileRemembersActiveFont(t *testing.T) {
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "cache")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	termuxDir := filepath.Join(dir, ".termux")
+	if err := os.MkdirAll(termuxDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fontBytes := "active font bytes"
+	if err := os.WriteFile(filepath.Join(termuxDir, "font.ttf"), []byte(fontBytes), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeFontZip(t, filepath.Join(cache, "FiraCode.zip"), map[string]string{
+		"FiraCodeNerdFont-Regular.ttf": fontBytes,
+	})
+
+	cfg := platform.Config{
+		Platform:   platform.Termux,
+		CacheDir:   cache,
+		FontDest:   filepath.Join(termuxDir, "font.ttf"),
+		ConfigFile: filepath.Join(dir, "config.json"),
+		LogFile:    filepath.Join(dir, "logs.txt"),
+	}
+
+	msg := backupProfileCmd(cfg, []string{"FiraCode.zip"}, true)()
+	done, ok := msg.(backupDoneMsg)
+	if !ok || done.err != nil || done.active != "FiraCodeNerdFont-Regular.ttf" {
+		t.Fatalf("unexpected backup result: %+v", msg)
+	}
+
+	conf, err := config.Load(cfg.ConfigFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conf.ActiveFont == nil || conf.ActiveFont.Archive != "FiraCode.zip" ||
+		conf.ActiveFont.Face != "FiraCodeNerdFont-Regular.ttf" || conf.ActiveFont.Hash == "" {
+		t.Fatalf("active font not remembered: %+v", conf.ActiveFont)
+	}
+	if !conf.VerifyHash {
+		t.Fatal("verifyHash should be preserved")
 	}
 }
