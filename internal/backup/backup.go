@@ -29,10 +29,10 @@ const ManifestVersion = 1
 
 // Face is one font file inside a cached archive.
 type Face struct {
-	Archive string // cached zip base name
-	Entry   string // full path inside the archive
-	Name    string // base file name
-	Size    uint64
+	Archive string `json:"archive"` // cached zip base name
+	Entry   string `json:"entry"`   // full path inside the archive
+	Name    string `json:"name"`    // base file name
+	Size    uint64 `json:"size"`
 }
 
 // ManifestFace records one exported face.

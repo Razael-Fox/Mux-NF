@@ -52,14 +52,6 @@ type cliArgs struct {
 
 func parseArgs(args []string) (cliArgs, error) {
 	var parsed cliArgs
-	// In backup/import mode a bare --faces takes the following list as a filter.
-	profileMode := false
-	for _, a := range args {
-		if a == "--backup" || a == "--import" || strings.HasPrefix(a, "--import=") {
-			profileMode = true
-		}
-	}
-
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -75,7 +67,9 @@ func parseArgs(args []string) (cliArgs, error) {
 			parsed.checkUpdate = true
 		case arg == "--faces":
 			parsed.faces = true
-			if profileMode && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			// A following non-flag token filters the list; on its own --faces
+			// just lists everything.
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 				i++
 				addFontList(&parsed.faceFilter, args[i])
 			}

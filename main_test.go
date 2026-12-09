@@ -32,6 +32,25 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
+func TestParseArgsFacesFilter(t *testing.T) {
+	parsed, err := parseArgs([]string{"--faces", "Fira,Hack", "--json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !parsed.faces || !parsed.jsonOut || !reflect.DeepEqual(parsed.faceFilter, []string{"Fira", "Hack"}) {
+		t.Fatalf("unexpected parse: %+v", parsed)
+	}
+
+	// Bare --faces lists everything; the next flag is not consumed.
+	bare, err := parseArgs([]string{"--faces", "--json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bare.faces || len(bare.faceFilter) != 0 {
+		t.Fatalf("bare --faces should not consume the next flag: %+v", bare)
+	}
+}
+
 func TestMatchFonts(t *testing.T) {
 	avail := []github.FontAsset{
 		{Name: "FiraCode.zip"},
