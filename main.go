@@ -29,7 +29,7 @@ import (
 )
 
 // Version is the application version (can be overridden via -ldflags "-X main.Version=...").
-var Version = "2.3.2"
+var Version = "2.4.0"
 
 type cliArgs struct {
 	fonts       []string
