@@ -7,7 +7,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { CopyButton } from '@/components/copy-button';
 import { CliDemoContainer } from '@/components/cli-demo-container';
-import { Glows, SiteFooter, SiteHeader } from '@/components/site-chrome';
+import { SiteFooter, SiteHeader } from '@/components/site-chrome';
 import { dict, type Lang } from '@/lib/i18n';
 import { INSTALL_CMD } from '@/lib/site';
 import { REAL_INSTALL } from '@/lib/transcripts';
@@ -43,176 +43,169 @@ export function HomeClient({ initialLang }: { initialLang: Lang }) {
       >
         Skip to content
       </a>
-      {/* Decorative Glows */}
-      <Glows />
 
       {/* Navbar: flat at rest, becomes a floating glass pill once scrolled */}
-      <SiteHeader active="home" lang={lang} onLangChange={setLang} />
+      <SiteHeader lang={lang} onLangChange={setLang} />
 
-      <main
-        id="main"
-        className="page-enter relative z-10 pt-24 pb-16 sm:pt-32 sm:pb-20"
-      >
+      <main id="main" className="page-enter relative z-10">
         {/* Hero Section */}
-        <section className="max-w-4xl mx-auto px-4 sm:px-6 flex min-h-[70svh] flex-col items-center justify-center gap-6 sm:gap-8 text-center">
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl xl:text-7xl font-extrabold tracking-tight leading-[1.1] text-balance text-foreground">
-            {t.heroTitleA} <br className="hidden sm:block" />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-tn-blue to-tn-purple">
-              {t.heroTitleB}
-            </span>
-            {t.heroTitleC}
-          </h1>
-          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed text-pretty max-w-xl">
-            {t.heroSub}
-          </p>
-          <div className="flex flex-col sm:flex-row flex-wrap gap-4 pt-2 justify-center">
-            <a
-              href="#installation"
-              className={buttonVariants({
-                className:
-                  'font-bold h-11 px-6 sm:px-8 shadow-[0_0_20px_rgba(122,162,247,0.3)]',
-              })}
-            >
-              {t.btnInstall}
-            </a>
-            <a
-              href="#features"
-              className={buttonVariants({
-                variant: 'secondary',
-                className: 'font-medium h-11 px-6',
-              })}
-            >
-              {t.btnFeat}
-            </a>
+        <section className="bg-tn-blue/[0.08]">
+          <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-24 pb-16 sm:pt-32 sm:pb-20 flex min-h-[70svh] flex-col items-center justify-center gap-6 sm:gap-8 text-center">
+            <h1 className="text-4xl sm:text-5xl lg:text-6xl xl:text-7xl font-extrabold tracking-tight leading-[1.1] text-balance text-foreground">
+              {t.heroTitleA} <br className="hidden sm:block" />
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-tn-blue to-tn-purple">
+                {t.heroTitleB}
+              </span>
+              {t.heroTitleC}
+            </h1>
+            <p className="text-base sm:text-lg text-muted-foreground leading-relaxed text-pretty max-w-xl">
+              {t.heroSub}
+            </p>
+            <div className="flex flex-col sm:flex-row flex-wrap gap-4 pt-2 justify-center">
+              <a
+                href="#installation"
+                className={buttonVariants({
+                  className:
+                    'font-bold h-11 px-6 sm:px-8 shadow-[0_0_20px_rgba(122,162,247,0.3)]',
+                })}
+              >
+                {t.btnInstall}
+              </a>
+              <a
+                href="#features"
+                className={buttonVariants({
+                  variant: 'secondary',
+                  className: 'font-medium h-11 px-6',
+                })}
+              >
+                {t.btnFeat}
+              </a>
+            </div>
           </div>
         </section>
 
-        <section className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
-          <h2 className="sr-only">Screenshots</h2>
-          <CliDemoContainer>
-            <div className="grid items-center gap-4 sm:grid-cols-2">
-              <Image
-                src="/assets/mainmenu-ss.png"
-                alt="Mux-NF main menu on Termux"
-                width={720}
-                height={512}
-                sizes="(min-width: 640px) 50vw, 100vw"
-                className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10 bg-background object-contain"
-                loading="lazy"
-              />
-              <Image
-                src="/assets/installmenu-ss.png"
-                alt="Mux-NF install new fonts menu on Termux"
-                width={624}
-                height={720}
-                sizes="(min-width: 640px) 50vw, 100vw"
-                className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10 bg-background object-contain"
-                loading="lazy"
-              />
-            </div>
-          </CliDemoContainer>
+        {/* Screenshots Section */}
+        <section className="bg-tn-purple/[0.08]">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
+            <h2 className="sr-only">Screenshots</h2>
+            <CliDemoContainer>
+              <div className="grid items-center gap-4 sm:grid-cols-2">
+                <Image
+                  src="/assets/mainmenu-ss.png"
+                  alt="Mux-NF main menu on Termux"
+                  width={720}
+                  height={512}
+                  sizes="(min-width: 640px) 50vw, 100vw"
+                  className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10 bg-background object-contain"
+                  loading="lazy"
+                />
+                <Image
+                  src="/assets/installmenu-ss.png"
+                  alt="Mux-NF install new fonts menu on Termux"
+                  width={624}
+                  height={720}
+                  sizes="(min-width: 640px) 50vw, 100vw"
+                  className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10 bg-background object-contain"
+                  loading="lazy"
+                />
+              </div>
+            </CliDemoContainer>
+          </div>
         </section>
 
         {/* Features Section */}
-        <section
-          id="features"
-          className="scroll-mt-24 max-w-6xl mx-auto px-4 sm:px-6 py-20 sm:py-24 lg:py-32"
-        >
-          <div className="text-center mb-12 sm:mb-16 space-y-3 sm:space-y-4">
-            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-balance text-foreground">
-              {t.featTitleA}
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-tn-purple to-tn-cyan">
-                {t.featTitleB}
-              </span>
-            </h2>
-            <p className="text-muted-foreground max-w-2xl mx-auto text-base sm:text-lg text-pretty">
-              {t.featSub}
-            </p>
-          </div>
+        <section id="features" className="scroll-mt-24 bg-tn-cyan/[0.08]">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-20 sm:py-24 lg:py-32">
+            <div className="text-center mb-12 sm:mb-16 space-y-3 sm:space-y-4">
+              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-balance text-foreground">
+                {t.featTitleA}
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-tn-purple to-tn-cyan">
+                  {t.featTitleB}
+                </span>
+              </h2>
+              <p className="text-muted-foreground max-w-2xl mx-auto text-base sm:text-lg text-pretty">
+                {t.featSub}
+              </p>
+            </div>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-            {features.map((f, i) => {
-              const { Icon, tone } = FEATURE_META[i];
-              return (
-                <Card
-                  key={f.title}
-                  className="p-6 sm:p-8 hover:bg-white/10 motion-safe:hover:-translate-y-1 sm:motion-safe:hover:-translate-y-2 transition-[transform,background-color] duration-300 group"
-                >
-                  <div
-                    className={`mb-4 sm:mb-6 motion-safe:group-hover:scale-110 transition-transform ${tone}`}
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+              {features.map((f, i) => {
+                const { Icon, tone } = FEATURE_META[i];
+                return (
+                  <Card
+                    key={f.title}
+                    className="p-6 sm:p-8 hover:bg-white/10 motion-safe:hover:-translate-y-1 sm:motion-safe:hover:-translate-y-2 transition-[transform,background-color] duration-300 group"
                   >
-                    <Icon
-                      size={32}
-                      aria-hidden="true"
-                      className="sm:w-10 sm:h-10"
-                    />
-                  </div>
-                  <h3 className="text-lg sm:text-xl font-bold mb-2 sm:mb-3 text-foreground">
-                    {f.title}
-                  </h3>
-                  <p className="text-sm sm:text-base text-muted-foreground leading-relaxed text-pretty">
-                    {f.desc}
-                  </p>
-                </Card>
-              );
-            })}
+                    <div
+                      className={`mb-4 sm:mb-6 motion-safe:group-hover:scale-110 transition-transform ${tone}`}
+                    >
+                      <Icon
+                        size={32}
+                        aria-hidden="true"
+                        className="sm:w-10 sm:h-10"
+                      />
+                    </div>
+                    <h3 className="text-lg sm:text-xl font-bold mb-2 sm:mb-3 text-foreground">
+                      {f.title}
+                    </h3>
+                    <p className="text-sm sm:text-base text-muted-foreground leading-relaxed text-pretty">
+                      {f.desc}
+                    </p>
+                  </Card>
+                );
+              })}
+            </div>
           </div>
         </section>
 
         {/* Installation Section */}
-        <section
-          id="installation"
-          className="scroll-mt-24 max-w-4xl mx-auto px-4 sm:px-6 py-10 sm:py-12"
-        >
-          <Card className="p-6 sm:p-8 lg:p-12 rounded-2xl sm:rounded-3xl shadow-2xl relative overflow-hidden">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0 right-0 w-48 h-48 sm:w-64 sm:h-64 bg-tn-cyan rounded-full mix-blend-screen filter blur-[100px] sm:blur-[120px] opacity-10"
-            ></div>
+        <section id="installation" className="scroll-mt-24 bg-tn-green/[0.08]">
+          <div className="max-w-4xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
+            <Card className="p-6 sm:p-8 lg:p-12 rounded-2xl sm:rounded-3xl shadow-2xl relative overflow-hidden">
+              <div className="text-center">
+                <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold mb-4 sm:mb-6 text-balance text-foreground">
+                  {t.instTitleA}
+                  <span className="text-tn-cyan">{t.instTitleB}</span>
+                </h2>
+                <p className="text-sm sm:text-base text-muted-foreground mb-8 sm:mb-10 lg:text-lg text-pretty">
+                  {t.instSub}
+                </p>
+              </div>
 
-            <div className="text-center">
-              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold mb-4 sm:mb-6 text-balance text-foreground">
-                {t.instTitleA}
-                <span className="text-tn-cyan">{t.instTitleB}</span>
-              </h2>
-              <p className="text-sm sm:text-base text-muted-foreground mb-8 sm:mb-10 lg:text-lg text-pretty">
-                {t.instSub}
-              </p>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-center justify-between bg-black/50 border border-white/10 rounded-xl p-3 sm:p-4 max-w-2xl mx-auto font-mono text-xs sm:text-sm shadow-inner group">
-              <code
-                translate="no"
-                className="text-tn-green break-all sm:break-normal text-left flex-1 mb-3 sm:mb-0 w-full"
-              >
-                <span
-                  aria-hidden="true"
-                  className="text-tn-comment select-none mr-2 sm:mr-3"
+              <div className="flex flex-col sm:flex-row items-center justify-between bg-black/50 border border-white/10 rounded-xl p-3 sm:p-4 max-w-2xl mx-auto font-mono text-xs sm:text-sm shadow-inner group">
+                <code
+                  translate="no"
+                  className="text-tn-green break-all sm:break-normal text-left flex-1 mb-3 sm:mb-0 w-full"
                 >
-                  $
-                </span>
-                {INSTALL_CMD}
-              </code>
-              <CopyButton
-                command={INSTALL_CMD}
-                label={t.copy}
-                copiedLabel={t.copied}
-                failedLabel={t.copyFailed}
-                failedShortLabel={t.copyFailedShort}
-              />
-            </div>
-            <figure className="max-w-2xl mx-auto mt-5">
-              <figcaption className="sr-only">
-                Real captured output of mux-nf --install FiraCode
-              </figcaption>
-              <pre className="overflow-x-auto overscroll-x-contain rounded-xl border border-white/10 bg-black/50 p-3 sm:p-4 text-xs text-tn-green leading-relaxed">
-                {REAL_INSTALL}
-              </pre>
-            </figure>
-            <p className="text-center text-xs sm:text-sm text-tn-comment mt-5 sm:mt-6 font-medium">
-              {t.instNote}
-            </p>
-          </Card>
+                  <span
+                    aria-hidden="true"
+                    className="text-tn-comment select-none mr-2 sm:mr-3"
+                  >
+                    $
+                  </span>
+                  {INSTALL_CMD}
+                </code>
+                <CopyButton
+                  command={INSTALL_CMD}
+                  label={t.copy}
+                  copiedLabel={t.copied}
+                  failedLabel={t.copyFailed}
+                  failedShortLabel={t.copyFailedShort}
+                />
+              </div>
+              <figure className="max-w-2xl mx-auto mt-5">
+                <figcaption className="sr-only">
+                  Real captured output of mux-nf --install FiraCode
+                </figcaption>
+                <pre className="overflow-x-auto overscroll-x-contain rounded-xl border border-white/10 bg-black/50 p-3 sm:p-4 text-xs text-tn-green leading-relaxed">
+                  {REAL_INSTALL}
+                </pre>
+              </figure>
+              <p className="text-center text-xs sm:text-sm text-tn-comment mt-5 sm:mt-6 font-medium">
+                {t.instNote}
+              </p>
+            </Card>
+          </div>
         </section>
       </main>
 

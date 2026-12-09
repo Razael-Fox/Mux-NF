@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Glows, SiteFooter, SiteHeader } from '@/components/site-chrome';
+import { SiteFooter, SiteHeader } from '@/components/site-chrome';
 import { GITHUB_URL, SITE_URL } from '@/lib/site';
 
 const title = 'Build Mux-NF from source';
@@ -39,8 +39,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 export default function DocsPage() {
   return (
     <div className="relative flex min-h-dvh flex-col overflow-x-hidden bg-background font-sans text-foreground">
-      <Glows />
-      <SiteHeader active="docs" />
+      <SiteHeader />
 
       <main
         lang="en"
@@ -126,6 +125,22 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bu
           <CodeBlock>{`go test ./...
 go vet ./...`}</CodeBlock>
         </section>
+
+        <Link
+          href="/docs/headless"
+          className="mt-10 block rounded-xl border border-white/10 bg-black/50 p-5 transition-colors hover:border-tn-cyan/40"
+        >
+          <span className="font-mono text-xs uppercase tracking-widest text-tn-cyan">
+            Headless CLI
+          </span>
+          <span className="mt-1 block text-base font-semibold text-foreground">
+            Script font installs, backups, and imports
+          </span>
+          <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
+            Run Mux-NF non-interactively with JSON output, documented exit
+            codes, and backup/restore commands.
+          </span>
+        </Link>
 
         <div className="mt-12 flex flex-wrap gap-4 border-t border-white/5 pt-8">
           <a

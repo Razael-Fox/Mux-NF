@@ -7,9 +7,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-geist-sans);
+  --font-sans: var(--font-sora);
+  --font-mono: var(--font-jetbrains-mono);
+  --font-heading: var(--font-sora);
   --color-tn-blue: var(--tn-blue);
   --color-tn-purple: var(--tn-purple);
   --color-tn-cyan: var(--tn-cyan);
@@ -161,12 +161,10 @@ body {
   background: #7aa2f7;
 }
 
-/* iOS Liquid Glass material on Tokyo Night (sparingly: nav + controls + cards).
-   Keeps Tokyo Night palette; translucent + blur + specular rim + depth. */
+/* Solid Tokyo Night surface for nav + cards. No backdrop blur:
+   re-sampling the page behind every layer drops frames on mobile GPUs. */
 .liquid-glass {
-  background: color-mix(in srgb, var(--card) 55%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  backdrop-filter: blur(18px) saturate(180%);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
   border: 1px solid rgba(192, 202, 245, 0.14);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
@@ -174,20 +172,10 @@ body {
     0 8px 32px rgba(0, 0, 0, 0.35);
 }
 
-@supports not (
-  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
-) {
-  .liquid-glass {
-    background: var(--card);
-  }
-}
-
-/* ui-ux-pro-max: reduced-transparency fallback -> opaque */
+/* Reduced-transparency fallback -> opaque */
 @media (prefers-reduced-transparency: reduce) {
   .liquid-glass {
     background: var(--card);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 }
 

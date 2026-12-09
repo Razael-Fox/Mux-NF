@@ -1,17 +1,17 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
-import { Geist, Geist_Mono } from 'next/font/google';
+import { JetBrains_Mono, Sora } from 'next/font/google';
 import { GITHUB_AUTHOR_URL, GITHUB_URL, SITE_URL } from '@/lib/site';
 import { langFromCountry } from '@/lib/geo';
 import './globals.css';
 
-const geistSans = Geist({
-  variable: '--font-geist-sans',
+const sora = Sora({
+  variable: '--font-sora',
   subsets: ['latin'],
 });
 
-const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
+const jetbrainsMono = JetBrains_Mono({
+  variable: '--font-jetbrains-mono',
   subsets: ['latin'],
 });
 
@@ -133,7 +133,7 @@ export default async function RootLayout({
   return (
     <html
       lang={lang}
-      className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
+      className={`${sora.variable} ${jetbrainsMono.variable} dark h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         {children}

@@ -17,4 +17,6 @@ Supports Termux on Android, macOS, and Linux. No Node.js, Go, or git required.
 - Website: https://mux-nf.razael-fox.my.id
 - Source: https://github.com/Razael-Fox/Mux-NF
 - Installer: https://mux-nf.razael-fox.my.id/install
+- Docs: https://mux-nf.razael-fox.my.id/docs
+- Headless CLI docs: https://mux-nf.razael-fox.my.id/docs/headless
 - Author: https://github.com/Razael-Fox
