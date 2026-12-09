@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -95,6 +96,10 @@ type profileFlowModel struct {
 	folderInput textinput.Model
 	search      textinput.Model
 	searchOn    bool
+
+	// Path completion for the folder and backup-file inputs.
+	suggestions   []string
+	suggestCursor int
 
 	spinner spinner.Model
 	status  string
@@ -413,6 +418,7 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 			if m.mode == flowBackup {
 				m.step = stepFolder
 				m.folderInput.Focus()
+				m.refreshSuggestions()
 				return m, textinput.Blink
 			}
 			m.step = stepConfirm
@@ -420,6 +426,17 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 		return m, nil
 
 	case stepPath:
+		switch key {
+		case "up":
+			m.moveSuggestion(-1)
+			return m, nil
+		case "down":
+			m.moveSuggestion(1)
+			return m, nil
+		case "tab":
+			m.acceptSuggestion()
+			return m, nil
+		}
 		if key == "esc" {
 			return m, func() tea.Msg { return backMsg{} }
 		}
@@ -438,11 +455,24 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 		}
 		var cmd tea.Cmd
 		m.pathInput, cmd = m.pathInput.Update(msg)
+		m.refreshSuggestions()
 		return m, cmd
 
 	case stepFolder:
+		switch key {
+		case "up":
+			m.moveSuggestion(-1)
+			return m, nil
+		case "down":
+			m.moveSuggestion(1)
+			return m, nil
+		case "tab":
+			m.acceptSuggestion()
+			return m, nil
+		}
 		if key == "esc" {
 			m.step = stepPick
+			m.suggestions = nil
 			return m, nil
 		}
 		if key == "enter" {
@@ -462,6 +492,7 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 		}
 		var cmd tea.Cmd
 		m.folderInput, cmd = m.folderInput.Update(msg)
+		m.refreshSuggestions()
 		return m, cmd
 
 	case stepConfirm:
@@ -493,6 +524,114 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 	}
 
 	return m, nil
+}
+
+// completePaths lists filesystem entries that extend input: directories always,
+// and .zip files for the import picker. Hidden entries appear only when the
+// typed prefix starts with a dot.
+func completePaths(input string, dirsOnly bool) []string {
+	raw := expandHome(input)
+	dir, prefix := filepath.Split(raw)
+	if dir == "" {
+		dir = "."
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	lower := strings.ToLower(prefix)
+	var out []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") && !strings.HasPrefix(prefix, ".") {
+			continue
+		}
+		if lower != "" && !strings.HasPrefix(strings.ToLower(name), lower) {
+			continue
+		}
+		switch {
+		case entry.IsDir():
+			out = append(out, filepath.Join(dir, name)+string(filepath.Separator))
+		case !dirsOnly && strings.EqualFold(filepath.Ext(name), ".zip"):
+			out = append(out, filepath.Join(dir, name))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// refreshSuggestions recomputes completion for the active input.
+func (m *profileFlowModel) refreshSuggestions() {
+	switch m.step {
+	case stepPath:
+		m.suggestions = completePaths(m.pathInput.Value(), false)
+	case stepFolder:
+		m.suggestions = completePaths(m.folderInput.Value(), true)
+	default:
+		m.suggestions = nil
+	}
+	if m.suggestCursor >= len(m.suggestions) {
+		m.suggestCursor = 0
+	}
+}
+
+// acceptSuggestion writes the highlighted completion into the input.
+func (m *profileFlowModel) acceptSuggestion() {
+	if len(m.suggestions) == 0 || m.suggestCursor >= len(m.suggestions) {
+		return
+	}
+	s := m.suggestions[m.suggestCursor]
+	if m.step == stepPath {
+		m.pathInput.SetValue(s)
+		m.pathInput.CursorEnd()
+	} else {
+		m.folderInput.SetValue(s)
+		m.folderInput.CursorEnd()
+	}
+	m.refreshSuggestions()
+}
+
+// moveSuggestion clamps the highlighted completion.
+func (m *profileFlowModel) moveSuggestion(delta int) {
+	if len(m.suggestions) == 0 {
+		return
+	}
+	m.suggestCursor += delta
+	if m.suggestCursor < 0 {
+		m.suggestCursor = 0
+	}
+	if m.suggestCursor >= len(m.suggestions) {
+		m.suggestCursor = len(m.suggestions) - 1
+	}
+}
+
+// suggestionsView renders a small window around the highlighted completion.
+func (m profileFlowModel) suggestionsView() string {
+	const window = 6
+	if len(m.suggestions) == 0 {
+		return ""
+	}
+	start := 0
+	if m.suggestCursor >= window {
+		start = m.suggestCursor - window + 1
+	}
+	end := start + window
+	if end > len(m.suggestions) {
+		end = len(m.suggestions)
+	}
+	var b strings.Builder
+	for i := start; i < end; i++ {
+		cursor := "  "
+		if i == m.suggestCursor {
+			cursor = StyleAccent.Render("❯ ")
+		}
+		style := StyleText
+		if strings.HasSuffix(m.suggestions[i], string(filepath.Separator)) {
+			style = StyleSecondary
+		}
+		b.WriteString("  " + cursor + style.Render(m.suggestions[i]) + "\n")
+	}
+	return b.String()
 }
 
 // expandHome lets the folder field accept ~ and ~/path.
@@ -612,11 +751,13 @@ func (m profileFlowModel) View() string {
 	switch m.step {
 	case stepPath:
 		b.WriteString("  " + StyleText.Render("Backup file:") + "\n")
-		b.WriteString("  " + m.pathInput.View() + "\n\n")
+		b.WriteString("  " + m.pathInput.View() + "\n")
+		b.WriteString(m.suggestionsView())
+		b.WriteString("\n")
 		if m.errMsg != "" {
 			b.WriteString("  " + StyleError.Render(m.errMsg) + "\n\n")
 		}
-		b.WriteString("  " + StyleDim.Render("[Enter] Open • [Esc] Back") + "\n")
+		b.WriteString("  " + StyleDim.Render("[Tab] Complete • [Enter] Open • [Esc] Back") + "\n")
 
 	case stepPick:
 		b.WriteString("  " + StyleText.Render("Select faces to back up") + "\n\n")
@@ -635,12 +776,14 @@ func (m profileFlowModel) View() string {
 
 	case stepFolder:
 		b.WriteString("  " + StyleText.Render("Folder:") + "\n")
-		b.WriteString("  " + m.folderInput.View() + "\n\n")
+		b.WriteString("  " + m.folderInput.View() + "\n")
+		b.WriteString(m.suggestionsView())
+		b.WriteString("\n")
 		b.WriteString("  " + StyleDim.Render("The folder is created if it does not exist.") + "\n\n")
 		if m.errMsg != "" {
 			b.WriteString("  " + StyleError.Render(ansi.Wrap(m.errMsg, maxW(m.width-4, 24), " ")) + "\n\n")
 		}
-		b.WriteString("  " + StyleDim.Render("[Enter] Continue • [Esc] Back") + "\n")
+		b.WriteString("  " + StyleDim.Render("[Tab] Complete • [Enter] Continue • [Esc] Back") + "\n")
 
 	case stepConfirm:
 		b.WriteString(m.confirmView())

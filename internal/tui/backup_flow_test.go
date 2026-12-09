@@ -151,6 +151,68 @@ func TestConfirmKeepsArchiveOrder(t *testing.T) {
 	}
 }
 
+func TestCompletePaths(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"Download/fonts", "DCIM", ".hidden"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{"Download/backup.zip", "Download/notes.txt"} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sep := string(filepath.Separator)
+
+	// Prefix match is case-insensitive and dirs-only keeps just folders.
+	got := completePaths(root+sep+"D", true)
+	if len(got) != 2 || !strings.HasSuffix(got[0], sep) || !strings.HasSuffix(got[1], sep) {
+		t.Fatalf("expected DCIM/ and Download/, got %v", got)
+	}
+
+	// A trailing slash lists the children; the import picker also offers zips.
+	dirs := completePaths(filepath.Join(root, "Download")+sep, true)
+	if len(dirs) != 1 || !strings.HasSuffix(dirs[0], "fonts"+sep) {
+		t.Fatalf("expected only fonts/, got %v", dirs)
+	}
+	files := completePaths(filepath.Join(root, "Download")+sep, false)
+	if len(files) != 2 || !strings.Contains(strings.Join(files, "\n"), "backup.zip") || strings.Contains(strings.Join(files, "\n"), "notes.txt") {
+		t.Fatalf("expected fonts/ and backup.zip, got %v", files)
+	}
+
+	// Hidden entries stay hidden unless the prefix asks for them.
+	for _, s := range completePaths(root+sep, true) {
+		if strings.Contains(s, ".hidden") {
+			t.Fatalf("hidden entry leaked: %v", s)
+		}
+	}
+	if got := completePaths(root+sep+".", true); len(got) != 1 || !strings.Contains(got[0], ".hidden") {
+		t.Fatalf("expected .hidden when typed, got %v", got)
+	}
+}
+
+func TestFolderInputAutocompletes(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "mux-nf-backup"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := newProfileFlow(flowBackup, platform.Config{}, "2.3.2", 80, 24)
+	m.step = stepFolder
+	m.folderInput.SetValue(root + string(filepath.Separator))
+	m.refreshSuggestions()
+	if len(m.suggestions) != 1 || !strings.Contains(m.suggestions[0], "mux-nf-backup") {
+		t.Fatalf("expected the folder suggestion, got %v", m.suggestions)
+	}
+	m.acceptSuggestion()
+	if !strings.HasSuffix(m.folderInput.Value(), "mux-nf-backup"+string(filepath.Separator)) {
+		t.Fatalf("Tab should write the completion, got %q", m.folderInput.Value())
+	}
+	if !strings.Contains(ansi.Strip(m.View()), "[Tab] Complete") {
+		t.Fatal("completion hint missing from the footer")
+	}
+}
+
 func TestExpandHome(t *testing.T) {
 	t.Setenv("HOME", filepath.Join(string(filepath.Separator), "home", "user"))
 	if got := expandHome("~/fonts"); got != filepath.Join("/home/user", "fonts") {
