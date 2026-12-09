@@ -219,6 +219,35 @@ func TestFolderInputAutocompletes(t *testing.T) {
 	}
 }
 
+func TestInputsAcceptTyping(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Termux, CacheDir: t.TempDir()}
+
+	// The import path field is focused as soon as the flow opens.
+	m := newProfileFlow(flowImport, cfg, "2.3.2", 80, 24)
+	for _, r := range "/tmp/x.zip" {
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	if m.pathInput.Value() != "/tmp/x.zip" {
+		t.Fatalf("path input ignored typing: %q", m.pathInput.Value())
+	}
+
+	// The folder field accepts typing once the picker moves to it.
+	b := newProfileFlow(flowBackup, cfg, "2.3.2", 80, 24)
+	b.rows = []faceRow{{name: "A.ttf", size: 1}}
+	b.applyFilter()
+	b.selected["A.ttf"] = true
+	b, _ = b.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if b.step != stepFolder {
+		t.Fatalf("expected folder step, got %v", b.step)
+	}
+	for _, r := range "/sdcard/" {
+		b, _ = b.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	if b.folderInput.Value() != "/sdcard/" {
+		t.Fatalf("folder input ignored typing: %q", b.folderInput.Value())
+	}
+}
+
 func TestExpandHome(t *testing.T) {
 	t.Setenv("HOME", filepath.Join(string(filepath.Separator), "home", "user"))
 	if got := expandHome("~/fonts"); got != filepath.Join("/home/user", "fonts") {

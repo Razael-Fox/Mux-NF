@@ -151,6 +151,9 @@ func newProfileFlow(mode profileFlowMode, cfg platform.Config, version string, w
 	}
 	if mode == flowImport {
 		m.step = stepPath
+		// The path field is the first thing on screen, so it takes focus;
+		// bubbles' textinput ignores keys while blurred.
+		m.pathInput.Focus()
 	}
 	m.setSize(width, height)
 
