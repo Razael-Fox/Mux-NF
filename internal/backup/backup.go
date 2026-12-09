@@ -106,7 +106,16 @@ func Export(cacheDir, destDir string, selected []Face, activeFace, version, plat
 		return "", err
 	}
 
-	final := filepath.Join(destDir, fmt.Sprintf("mux-nf-backup-%s.zip", time.Now().Format("20060102-1504")))
+	// Never overwrite an earlier backup: two exports in the same minute get a
+	// numeric suffix.
+	base := fmt.Sprintf("mux-nf-backup-%s", time.Now().Format("20060102-1504"))
+	final := filepath.Join(destDir, base+".zip")
+	for i := 2; ; i++ {
+		if _, err := os.Stat(final); os.IsNotExist(err) {
+			break
+		}
+		final = filepath.Join(destDir, fmt.Sprintf("%s-%d.zip", base, i))
+	}
 	tmp := final + ".part"
 	out, err := os.Create(tmp)
 	if err != nil {

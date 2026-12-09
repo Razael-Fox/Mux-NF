@@ -513,8 +513,14 @@ func saveExportedProfile(cfg platform.Config, rows []faceRow, active, dest strin
 			seen[row.archive] = true
 		}
 	}
-	if active != "" {
-		conf.ActiveFont = &config.ActiveFont{Face: active}
+	// Keep the full active-font record (archive + hash) when it is unchanged;
+	// Restore Profile needs it. Re-detect it only when the applied face moved.
+	if active != "" && (conf.ActiveFont == nil || conf.ActiveFont.Face != active) {
+		if archive, face, hash, ok := installer.FindActiveFont(cfg, cfg.CacheDir, conf.CachedFonts); ok {
+			conf.ActiveFont = &config.ActiveFont{Archive: archive, Face: face, Hash: hash}
+		} else {
+			conf.ActiveFont = &config.ActiveFont{Face: active}
+		}
 	}
 	conf.LastBackupDir = dest
 	if err := config.Save(cfg.ConfigFile, *conf); err != nil {
@@ -574,7 +580,7 @@ func (m profileFlowModel) View() string {
 		}
 		b.WriteString(m.listView())
 		b.WriteString("\n")
-		if len(m.rows) > 0 {
+		if len(m.filtered) > 0 {
 			b.WriteString("  " + StylePrimary.Render(m.countLine()) + "\n")
 		}
 		if m.errMsg != "" {

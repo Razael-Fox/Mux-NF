@@ -147,6 +147,29 @@ func TestImportSelectedSubsetAndVerifyMismatch(t *testing.T) {
 	}
 }
 
+func TestExportNeverOverwrites(t *testing.T) {
+	cache := t.TempDir()
+	writeZip(t, filepath.Join(cache, "Hack.zip"), map[string]string{"HackNerdFont-Regular.ttf": "hack"})
+	faces, _ := ScanCache(cache)
+	out := t.TempDir()
+	first, err := Export(cache, out, faces, "", "2.3.2", "termux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Export(cache, out, faces, "", "2.3.2", "termux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatalf("second export overwrote the first: %s", first)
+	}
+	for _, p := range []string{first, second} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("missing export %s: %v", p, err)
+		}
+	}
+}
+
 func TestReadManifestRejectsNonBackup(t *testing.T) {
 	zipPath := filepath.Join(t.TempDir(), "other.zip")
 	writeZip(t, zipPath, map[string]string{"font.ttf": "x"})
