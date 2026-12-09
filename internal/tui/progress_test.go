@@ -392,35 +392,45 @@ func TestProgressRestoreResultMarquees(t *testing.T) {
 	m.finalStatus = "Checksum mismatch for JetBrainsMono.zip. The backup may be corrupt. Restore skipped it."
 	m.finalKind = statusError
 
-	const width = 36
+	const width = 34
 	runes := []rune(m.finalStatus)
 	period := len(runes) + marqueeGap
 	pause := resultPauseTicks + len(runes)/6
+	m.resultAnimating = true
 
 	m.resultFrame = 0
-	start := m.marqueeWindow(m.finalStatus, width)
+	start, moving := m.marqueeWindow(m.finalStatus, width)
 	if !strings.HasPrefix(start, "Checksum mismatch") {
 		t.Fatalf("start window should show the beginning, got %q", start)
+	}
+	if moving {
+		t.Fatal("the start pause must not count as moving")
+	}
+
+	// Just after the pause the text slides.
+	m.resultFrame = pause + 1
+	if got, moving := m.marqueeWindow(m.finalStatus, width); !moving || got == start {
+		t.Fatalf("expected a moved window, got %q (moving=%v)", got, moving)
 	}
 
 	// Near the end, the window already shows the restart behind it.
 	m.resultFrame = pause + period - 1
-	if got := m.marqueeWindow(m.finalStatus, width); !strings.Contains(got, "Checksum") {
+	if got, _ := m.marqueeWindow(m.finalStatus, width); !strings.Contains(got, "Checksum") {
 		t.Fatalf("loop should continue into the start, got %q", got)
 	}
 
 	// After one full loop it pauses on the start again.
 	m.resultFrame = pause + period
-	if got := m.marqueeWindow(m.finalStatus, width); got != start {
+	if got, _ := m.marqueeWindow(m.finalStatus, width); got != start {
 		t.Fatalf("expected the start after a loop, got %q", got)
 	}
 
-	if got := m.marqueeWindow("short", width); got != "short" {
-		t.Fatalf("text that fits must not scroll, got %q", got)
+	if got, moving := m.marqueeWindow("short", width); got != "short" || moving {
+		t.Fatalf("text that fits must not scroll, got %q (moving=%v)", got, moving)
 	}
 
 	// No TTY in tests strips styles, so assert the fade keeps the text intact.
-	if faded := fadeStatus("abcdef", StyleText, 1); ansi.Strip(faded) != "abcdef" {
+	if faded := fadeStatus("abcdef", StyleText, len(fadeSteps)); ansi.Strip(faded) != "abcdef" {
 		t.Fatalf("fade must not alter the text, got %q", faded)
 	}
 

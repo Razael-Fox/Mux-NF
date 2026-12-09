@@ -815,13 +815,17 @@ func (m progressModel) statusWidth() int {
 // marqueeGap separates the end of the text from its restart while looping.
 const marqueeGap = 6
 
+// fadeSteps is the color strength of each fading cell, from the edge inward.
+var fadeSteps = []float64{0.15, 0.35, 0.55, 0.75}
+
 // marqueeWindow returns a width-wide slice of s that scrolls left and loops
 // seamlessly (the start follows the end), pausing briefly each time the start
-// is in view. The pause grows with the text so it can be read.
-func (m progressModel) marqueeWindow(s string, width int) string {
+// is in view. The pause grows with the text so it can be read. moving reports
+// whether the text is actually sliding, so the fade can hide while paused.
+func (m progressModel) marqueeWindow(s string, width int) (text string, moving bool) {
 	runes := []rune(s)
 	if width <= 0 || len(runes) <= width {
-		return s
+		return s, false
 	}
 	loop := append(append([]rune{}, runes...), []rune(strings.Repeat(" ", marqueeGap))...)
 	period := len(loop)
@@ -836,21 +840,56 @@ func (m progressModel) marqueeWindow(s string, width int) string {
 		out[i] = loop[(off+i)%period]
 	}
 	// shortcut: rune count stands in for display cells; status text is ASCII.
-	return string(out)
+	return string(out), m.resultAnimating && off > 0
 }
 
-// fadeStatus dims the outermost characters so the marquee edges blend into the
-// terminal background instead of being cut off. Terminals have no alpha, so
-// faint is the portable fade.
+// fadeStatus dims the outermost cells in steps, blending toward the theme
+// background so the marquee edges fade out instead of being cut off. Terminals
+// have no alpha, so the blend is the portable approximation.
 func fadeStatus(text string, style lipgloss.Style, fade int) string {
 	runes := []rune(text)
 	if fade <= 0 || len(runes) <= fade*2 {
 		return style.Render(text)
 	}
-	faint := style.Faint(true)
-	return faint.Render(string(runes[:fade])) +
-		style.Render(string(runes[fade:len(runes)-fade])) +
-		faint.Render(string(runes[len(runes)-fade:]))
+	if fade > len(fadeSteps) {
+		fade = len(fadeSteps)
+	}
+	level := func(i int) int {
+		edge := i
+		if len(runes)-1-i < edge {
+			edge = len(runes) - 1 - i
+		}
+		if edge < fade {
+			return edge
+		}
+		return -1
+	}
+
+	var b strings.Builder
+	for i := 0; i < len(runes); {
+		l := level(i)
+		j := i
+		for j < len(runes) && level(j) == l {
+			j++
+		}
+		segment := string(runes[i:j])
+		if l >= 0 {
+			b.WriteString(style.Foreground(fadeColor(style, fadeSteps[l])).Render(segment))
+		} else {
+			b.WriteString(style.Render(segment))
+		}
+		i = j
+	}
+	return b.String()
+}
+
+// fadeColor blends the style's foreground toward the theme background.
+func fadeColor(style lipgloss.Style, strength float64) lipgloss.Color {
+	fg, ok := style.GetForeground().(lipgloss.Color)
+	if !ok {
+		return ColorDim
+	}
+	return blendHex(fg, ColorBackground, 1-strength)
 }
 
 func (m progressModel) progressView() string {
@@ -920,13 +959,16 @@ func (m progressModel) progressView() string {
 	}
 	if m.finished && m.holdResult {
 		// Long restore results scroll left like a store display, pausing at
-		// the start so the message can be read.
-		statusLabel := m.marqueeWindow(statusMsg, statusWidth)
+		// the start so the message can be read. The side padding gives the
+		// fade room, and the fade only shows while the text is moving.
+		inner := statusWidth - 1
+		statusLabel, moving := m.marqueeWindow(statusMsg, inner)
+		field := statusLabel + " "
 		fade := 0
-		if len([]rune(statusMsg)) > statusWidth {
-			fade = 3
+		if moving {
+			fade = len(fadeSteps)
 		}
-		b.WriteString(fmt.Sprintf("  %s  %s\n\n", StyleDim.Render("Status :"), fadeStatus(statusLabel, statusStyle, fade)))
+		b.WriteString(fmt.Sprintf("  %s  %s\n\n", StyleDim.Render("Status :"), fadeStatus(field, statusStyle, fade)))
 	} else {
 		statusLabel := ansi.Truncate(statusMsg, statusWidth, "…")
 		statusRendered := statusStyle.Render(statusLabel)

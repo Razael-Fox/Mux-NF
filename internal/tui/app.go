@@ -19,6 +19,7 @@ import (
 	"github.com/Razael-Fox/Mux-NF/internal/installer"
 	"github.com/Razael-Fox/Mux-NF/internal/logger"
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
+	"github.com/Razael-Fox/Mux-NF/internal/updater"
 )
 
 type screen int
@@ -33,6 +34,8 @@ const (
 	screenRestoreConfirm
 	screenClearing
 	screenLogs
+	screenUpdateConfirm
+	screenUpdating
 )
 
 type onlineStatusMsg struct {
@@ -104,6 +107,12 @@ type AppModel struct {
 	// pendingVerifyHash enables its checksum check.
 	pendingActive     *config.ActiveFont
 	pendingVerifyHash bool
+
+	// pendingUpdate is the release awaiting confirmation in the update flow.
+	pendingUpdate  *updater.Result
+	updateStatus   string
+	updateHint     string
+	updateHintIcon string
 }
 
 // detectInitialTermSize resolves terminal dimensions from COLUMNS/COLUMN and HEIGHT/LINES
@@ -164,7 +173,9 @@ func NewApp(cfg platform.Config, version string) AppModel {
 }
 
 func (m AppModel) Init() tea.Cmd {
-	return tea.Batch(checkOnlineCmd(), scheduleOnlineTick())
+	// Check for updates on every startup; the request runs in the background
+	// so it never delays the UI.
+	return tea.Batch(checkOnlineCmd(), scheduleOnlineTick(), checkUpdateCmd(m.cfg, m.version, false))
 }
 
 func scheduleOnlineTick() tea.Cmd {
@@ -292,6 +303,44 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, scheduleBannerClear()
 
+	case updateCheckMsg:
+		if msg.err != nil {
+			if msg.manual {
+				m.goHome()
+				m.errorBanner = "Update check failed: " + msg.err.Error()
+				return m, scheduleBannerClear()
+			}
+			return m, nil
+		}
+		if !msg.result.UpdateAvailable() {
+			if msg.manual {
+				m.goHome()
+				m.updateHintIcon = "✓"
+				m.updateHint = fmt.Sprintf("Already up to date (v%s)", m.version)
+				return m, nil
+			}
+			return m, nil
+		}
+		if msg.manual {
+			m.pendingUpdate = &msg.result
+			m.confirm = newConfirmModel(fmt.Sprintf("Update Mux-NF from v%s to %s?", m.version, msg.result.Latest), m.width)
+			m.navigateTo(screenUpdateConfirm)
+			return m, nil
+		}
+		m.updateHintIcon = "↑"
+		m.updateHint = fmt.Sprintf("%s available · Check for Updates", msg.result.Latest)
+		return m, nil
+
+	case updateDoneMsg:
+		if msg.err != nil {
+			m.errorBanner = "Update failed: " + msg.err.Error()
+		} else {
+			m.updateHintIcon = "✓"
+			m.updateHint = fmt.Sprintf("Updated to %s · restart to apply", msg.version)
+		}
+		m.goHome()
+		return m, nil
+
 	case backMsg:
 		// Dynamic back handling: return to the screen that opened the current
 		// one (e.g. font selection), not always the main menu.
@@ -356,6 +405,17 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.screen == screenRestoreConfirm {
 			cmd := m.startRestore()
 			return m, cmd
+		}
+		if m.screen == screenUpdateConfirm {
+			res := m.pendingUpdate
+			m.pendingUpdate = nil
+			if res == nil {
+				m.goBack()
+				return m, nil
+			}
+			m.updateStatus = fmt.Sprintf("Updating Mux-NF to %s...", res.Latest)
+			m.navigateTo(screenUpdating)
+			return m, tea.Batch(m.spinner.Tick, applyUpdateCmd(*res))
 		}
 		m.navigateTo(screenClearing)
 		return m, tea.Batch(m.spinner.Tick, clearCacheCmd(m.cfg.CacheDir, m.cfg.LogFile))
@@ -459,6 +519,13 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.navigateTo(screenClearConfirm)
 			return m, nil
 
+		case ActionUpdate:
+			m.updateHint = ""
+			m.updateHintIcon = ""
+			m.updateStatus = "Checking for updates..."
+			m.navigateTo(screenUpdating)
+			return m, tea.Batch(m.spinner.Tick, checkUpdateCmd(m.cfg, m.version, true))
+
 		case ActionExit:
 			return m, tea.Quit
 		}
@@ -469,6 +536,8 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case screenMenu:
 		m.menu, cmd = m.menu.Update(msg)
 	case screenFetching, screenClearing:
+		m.spinner, cmd = m.spinner.Update(msg)
+	case screenUpdating:
 		m.spinner, cmd = m.spinner.Update(msg)
 	case screenInstallSelect, screenSwitchSelect:
 		m.fontList, cmd = m.fontList.Update(msg)
@@ -509,8 +578,20 @@ func (m AppModel) View() string {
 		b.WriteString(m.progress.View())
 	case screenClearConfirm, screenRestoreConfirm:
 		b.WriteString(m.confirm.View())
+	case screenUpdateConfirm:
+		b.WriteString(m.confirm.View())
+	case screenUpdating:
+		b.WriteString(m.updateView())
 	case screenLogs:
 		b.WriteString(m.logViewer.View())
+	}
+
+	// Footer notices stay out of the main content and only run on the menu,
+	// where there is room for them.
+	if m.screen == screenMenu {
+		// DEBUG update notification preview: comment out or delete this line to disable.
+		b.WriteString(debugUpdateNotice())
+		b.WriteString(m.updateFooterView())
 	}
 
 	content := b.String()

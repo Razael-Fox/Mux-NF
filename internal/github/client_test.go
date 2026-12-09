@@ -98,7 +98,7 @@ func TestAPIStatusErrorOther(t *testing.T) {
 func TestAuthTokenPrefersEnvironment(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "env-token")
 	t.Setenv("GH_TOKEN", "secondary-token")
-	if got := authToken(); got != "env-token" {
+	if got := AuthToken(); got != "env-token" {
 		t.Fatalf("expected GITHUB_TOKEN to win, got %q", got)
 	}
 }
@@ -125,7 +125,7 @@ func TestAuthTokenFallsBackToGHCLI(t *testing.T) {
 		ghToken = ""
 	})
 
-	if got := authToken(); got != "ghs_from_cli" {
+	if got := AuthToken(); got != "ghs_from_cli" {
 		t.Fatalf("expected token from gh CLI, got %q", got)
 	}
 }
@@ -142,7 +142,7 @@ func TestAuthTokenNoGHCLI(t *testing.T) {
 		ghToken = ""
 	})
 
-	if got := authToken(); got != "" {
+	if got := AuthToken(); got != "" {
 		t.Fatalf("expected empty token when gh is missing, got %q", got)
 	}
 }

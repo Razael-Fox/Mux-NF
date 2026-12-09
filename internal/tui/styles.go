@@ -18,6 +18,8 @@ var (
 	ColorError     = lipgloss.Color("#f7768e")
 	ColorText      = lipgloss.Color("#c0caf5")
 	ColorDim       = lipgloss.Color("#565f89")
+	// ColorBackground is the Tokyo Night base the fading edges blend into.
+	ColorBackground = lipgloss.Color("#1a1b26")
 )
 
 var (

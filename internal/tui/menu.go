@@ -16,6 +16,7 @@ const (
 	ActionBackup  MenuAction = "backup"
 	ActionRestore MenuAction = "restore"
 	ActionClear   MenuAction = "clear"
+	ActionUpdate  MenuAction = "update"
 	ActionExit    MenuAction = "exit"
 )
 
@@ -42,6 +43,7 @@ func newMenuModel() menuModel {
 			{label: "Backup Profile", action: ActionBackup},
 			{label: "Restore Profile", action: ActionRestore},
 			{label: "Clear Cache", action: ActionClear},
+			{label: "Check for Updates", action: ActionUpdate},
 			{label: "Exit", action: ActionExit},
 		},
 	}

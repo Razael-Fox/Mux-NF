@@ -171,7 +171,7 @@ Run `mux-nf` without arguments to open the TUI menu:
 mux-nf
 ```
 
-Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Clear Cache**, and **Exit**.
+Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Clear Cache**, **Check for Updates**, and **Exit**.
 
 ### Navigation
 
@@ -194,12 +194,25 @@ Font names are matched case-insensitively: exact name first, then `.zip` suffix,
 | `-i, --install <list>` | Install one or more fonts (comma-separated) |
 | `-f, --font <list>` | Alias for `--install` |
 | `-c, --cache`, `--clear` | Clear the font cache before proceeding |
+| `-u, --update` | Update mux-nf to the latest GitHub release |
+| `--check-update` | Print whether a newer version is available and exit |
 | `-v, --version` | Print version and exit |
 | `-h, --help` | Display help and exit |
 
 Both `--install=<list>` and `--font=<list>` forms are accepted. Bare arguments are treated as font names.
 
 **Exit codes:** `0` success, `1` runtime failure, `2` invalid arguments.
+
+### Updating
+
+Mux-NF checks GitHub Releases in the background every time the TUI starts and shows a banner when a newer release exists; **Check for Updates** in the menu installs it after confirmation. The channel follows the installed build: a stable build tracks the latest stable release, while a pre-release build (`vX.Y.Z-beta.<sha>`) tracks the newest pre-release. From a script:
+
+```sh
+mux-nf --check-update   # report only
+mux-nf --update         # download and replace the running binary
+```
+
+The updater downloads the release artifact for your platform next to the executable, verifies its SHA-256 digest when GitHub provides one, and renames it into place atomically. Restart `mux-nf` afterwards. Self-update is not supported on Windows; reinstall with `install.sh` there.
 
 ### Termux: Choosing the Active Font File
 
