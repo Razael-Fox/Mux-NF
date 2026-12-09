@@ -446,11 +446,16 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 			return m, nil
 		}
 		if key == "enter" {
-			dir := strings.TrimSpace(m.folderInput.Value())
+			dir := expandHome(strings.TrimSpace(m.folderInput.Value()))
+			if dir == "" {
+				m.errMsg = "Enter a folder path."
+				return m, nil
+			}
 			if err := checkWritable(dir); err != nil {
 				m.errMsg = fmt.Sprintf("Cannot write to %s. Choose another folder.", dir)
 				return m, nil
 			}
+			m.folderInput.SetValue(dir)
 			m.errMsg = ""
 			m.step = stepConfirm
 			return m, nil
@@ -488,6 +493,18 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 	}
 
 	return m, nil
+}
+
+// expandHome lets the folder field accept ~ and ~/path.
+func expandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	return filepath.Join(home, strings.TrimPrefix(p, "~"))
 }
 
 func checkWritable(dir string) error {

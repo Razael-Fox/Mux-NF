@@ -56,6 +56,12 @@ func TestProfileFlowBackupExports(t *testing.T) {
 		t.Fatalf("expected folder step, got %v", m.step)
 	}
 
+	// Empty folder: a clear message, never "Cannot write to .".
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.step != stepFolder || m.errMsg != "Enter a folder path." {
+		t.Fatalf("expected empty-folder message, step=%v err=%q", m.step, m.errMsg)
+	}
+
 	out := filepath.Join(dir, "out")
 	m.folderInput.SetValue(out)
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -122,6 +128,19 @@ func TestProfileMarqueeOnlyForTruncatedHighlightedRow(t *testing.T) {
 	m.marqueeRunning = false
 	if cmd := m.ensureMarquee(); m.marqueeActive || cmd != nil {
 		t.Fatalf("short row must not animate, active=%v cmd=%v", m.marqueeActive, cmd)
+	}
+}
+
+func TestExpandHome(t *testing.T) {
+	t.Setenv("HOME", filepath.Join(string(filepath.Separator), "home", "user"))
+	if got := expandHome("~/fonts"); got != filepath.Join("/home/user", "fonts") {
+		t.Fatalf("~/fonts = %q", got)
+	}
+	if got := expandHome("~"); got != "/home/user" {
+		t.Fatalf("~ = %q", got)
+	}
+	if got := expandHome("/abs/path"); got != "/abs/path" {
+		t.Fatalf("absolute path changed: %q", got)
 	}
 }
 
