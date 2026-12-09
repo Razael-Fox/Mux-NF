@@ -712,11 +712,18 @@ func (m profileFlowModel) rowContent(row faceRow, highlighted bool) string {
 	plain := m.rowPlain(row)
 	width := m.rowWidth()
 	if highlighted && len([]rune(plain)) > width {
-		window, moving := marqueeText(plain, width, m.marqueeFrame)
-		if moving {
-			return fadeStatus(window, StyleSecondary, len(fadeSteps))
+		// The round selection marker stays anchored; only the text after it
+		// scrolls, so the selection state is always readable.
+		marker, markerStyle := "○ ", StyleDim
+		if m.selected[row.name] {
+			marker, markerStyle = "● ", StyleSecondary
 		}
-		return StyleSecondary.Render(window)
+		rest := string([]rune(plain)[2:]) // marker is two cells
+		window, moving := marqueeText(rest, width-2, m.marqueeFrame)
+		if moving {
+			return markerStyle.Render(marker) + fadeStatus(window, StyleSecondary, len(fadeSteps))
+		}
+		return markerStyle.Render(marker) + StyleSecondary.Render(window)
 	}
 
 	marker := StyleDim.Render("○ ")

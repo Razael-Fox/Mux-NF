@@ -95,6 +95,16 @@ func TestProfileMarqueeOnlyForTruncatedHighlightedRow(t *testing.T) {
 		t.Fatalf("non-highlighted row should stay truncated: %q", static)
 	}
 
+	// The round selection marker is anchored: it never scrolls away.
+	m.selected[m.rows[0].name] = true
+	for frame := 0; frame < 40; frame++ {
+		m.marqueeFrame = frame
+		got := ansi.Strip(m.rowContent(m.rows[0], true))
+		if !strings.HasPrefix(got, "● ") {
+			t.Fatalf("selection marker scrolled away at frame %d: %q", frame, got)
+		}
+	}
+
 	// A resize re-evaluates the same row: wide fits, narrow scrolls.
 	m.setSize(120, 24)
 	m.marqueeRunning = false
