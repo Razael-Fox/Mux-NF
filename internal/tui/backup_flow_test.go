@@ -131,6 +131,26 @@ func TestProfileMarqueeOnlyForTruncatedHighlightedRow(t *testing.T) {
 	}
 }
 
+func TestConfirmKeepsArchiveOrder(t *testing.T) {
+	m := newProfileFlow(flowBackup, platform.Config{}, "2.3.2", 80, 24)
+	m.rows = []faceRow{
+		{name: "Alpha-Regular.ttf", archive: "Alpha.zip"},
+		{name: "Beta-Regular.ttf", archive: "Beta.zip"},
+		{name: "Alpha-Bold.ttf", archive: "Alpha.zip"},
+	}
+	for _, row := range m.rows {
+		m.selected[row.name] = true
+	}
+	m.folderInput.SetValue("/tmp/out")
+
+	// Repeated renders must agree: a map iteration would shuffle these.
+	for i := 0; i < 20; i++ {
+		if view := ansi.Strip(m.confirmView()); !strings.Contains(view, "From   : Alpha.zip, Beta.zip") {
+			t.Fatalf("archive order changed on render %d:\n%s", i, view)
+		}
+	}
+}
+
 func TestExpandHome(t *testing.T) {
 	t.Setenv("HOME", filepath.Join(string(filepath.Separator), "home", "user"))
 	if got := expandHome("~/fonts"); got != filepath.Join("/home/user", "fonts") {

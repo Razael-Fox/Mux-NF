@@ -801,13 +801,15 @@ func (m profileFlowModel) confirmView() string {
 	selected := m.selectedRows()
 	if m.mode == flowBackup {
 		b.WriteString("  " + StyleWarning.Render(fmt.Sprintf("Export %d faces (%s)?", len(selected), humanSizeTUI(m.selectedSize()))) + "\n\n")
-		archives := make(map[string]bool)
-		for _, row := range selected {
-			archives[row.archive] = true
-		}
+		// Dedupe while keeping list order: a map would shuffle the names on
+		// every render.
+		seen := make(map[string]bool)
 		var names []string
-		for a := range archives {
-			names = append(names, a)
+		for _, row := range selected {
+			if !seen[row.archive] {
+				seen[row.archive] = true
+				names = append(names, row.archive)
+			}
 		}
 		b.WriteString("  " + StyleText.Render("From   : ") + StyleDim.Render(strings.Join(names, ", ")) + "\n")
 		b.WriteString("  " + StyleText.Render("Folder : ") + StyleDim.Render(m.folderInput.Value()) + "\n")
