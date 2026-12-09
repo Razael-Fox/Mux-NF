@@ -560,16 +560,24 @@ func completePaths(input string, dirsOnly bool) []string {
 	return out
 }
 
-// refreshSuggestions recomputes completion for the active input.
+// refreshSuggestions recomputes completion for the active input. An empty
+// input suggests nothing: the placeholder is not a path, and completing it
+// against the process directory would offer unrelated project folders.
 func (m *profileFlowModel) refreshSuggestions() {
+	var input string
+	var dirsOnly bool
 	switch m.step {
 	case stepPath:
-		m.suggestions = completePaths(m.pathInput.Value(), false)
+		input, dirsOnly = m.pathInput.Value(), false
 	case stepFolder:
-		m.suggestions = completePaths(m.folderInput.Value(), true)
-	default:
-		m.suggestions = nil
+		input, dirsOnly = m.folderInput.Value(), true
 	}
+	if strings.TrimSpace(input) == "" {
+		m.suggestions = nil
+		m.suggestCursor = 0
+		return
+	}
+	m.suggestions = completePaths(input, dirsOnly)
 	if m.suggestCursor >= len(m.suggestions) {
 		m.suggestCursor = 0
 	}

@@ -199,6 +199,12 @@ func TestFolderInputAutocompletes(t *testing.T) {
 	}
 	m := newProfileFlow(flowBackup, platform.Config{}, "2.3.2", 80, 24)
 	m.step = stepFolder
+	// An empty field must not list the process directory (the project).
+	m.folderInput.SetValue("")
+	m.refreshSuggestions()
+	if len(m.suggestions) != 0 {
+		t.Fatalf("empty input should suggest nothing, got %v", m.suggestions)
+	}
 	m.folderInput.SetValue(root + string(filepath.Separator))
 	m.refreshSuggestions()
 	if len(m.suggestions) != 1 || !strings.Contains(m.suggestions[0], "mux-nf-backup") {
