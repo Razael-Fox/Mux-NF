@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Razael-Fox/Mux-NF/internal/backup"
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
@@ -73,6 +74,33 @@ func TestProfileFlowBackupExports(t *testing.T) {
 	entries, err := os.ReadDir(out)
 	if err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), "mux-nf-backup-") {
 		t.Fatalf("backup artifact missing: %v %v", entries, err)
+	}
+}
+
+func TestProfileMarqueeOnlyForTruncatedHighlightedRow(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Termux, CacheDir: t.TempDir()}
+	m := newProfileFlow(flowBackup, cfg, "2.3.2", 40, 24)
+	m.rows = []faceRow{{name: "FiraCodeNerdFontMono-Retina.ttf", archive: "FiraCode.zip", size: 2_600_000}}
+	m.applyFilter()
+
+	// Long highlighted row: scroll loop starts.
+	if cmd := m.ensureMarquee(); !m.marqueeActive || cmd == nil {
+		t.Fatalf("expected marquee for a truncated highlighted row, active=%v cmd=%v", m.marqueeActive, cmd)
+	}
+	highlighted := ansi.Strip(m.rowContent(m.rows[0], true))
+	if strings.Contains(highlighted, "…") {
+		t.Fatalf("highlighted row should scroll, not truncate: %q", highlighted)
+	}
+	if static := ansi.Strip(m.rowContent(m.rows[0], false)); !strings.HasSuffix(static, "…") {
+		t.Fatalf("non-highlighted row should stay truncated: %q", static)
+	}
+
+	// Short row: nothing to scroll, no tick loop.
+	m.rows = []faceRow{{name: "A.ttf", size: 1}}
+	m.applyFilter()
+	m.marqueeRunning = false
+	if cmd := m.ensureMarquee(); m.marqueeActive || cmd != nil {
+		t.Fatalf("short row must not animate, active=%v cmd=%v", m.marqueeActive, cmd)
 	}
 }
 

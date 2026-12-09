@@ -823,6 +823,14 @@ var fadeSteps = []float64{0.15, 0.35, 0.55, 0.75}
 // is in view. The pause grows with the text so it can be read. moving reports
 // whether the text is actually sliding, so the fade can hide while paused.
 func (m progressModel) marqueeWindow(s string, width int) (text string, moving bool) {
+	text, moving = marqueeText(s, width, m.resultFrame)
+	return text, m.resultAnimating && moving
+}
+
+// marqueeText returns a width-wide slice of s that scrolls left and loops
+// seamlessly (the start follows the end), pausing briefly each time the start
+// is in view. It is shared by the restore result and the backup face list.
+func marqueeText(s string, width, frame int) (text string, moving bool) {
 	runes := []rune(s)
 	if width <= 0 || len(runes) <= width {
 		return s, false
@@ -830,7 +838,7 @@ func (m progressModel) marqueeWindow(s string, width int) (text string, moving b
 	loop := append(append([]rune{}, runes...), []rune(strings.Repeat(" ", marqueeGap))...)
 	period := len(loop)
 	pause := resultPauseTicks + len(runes)/6
-	f := m.resultFrame % (pause + period)
+	f := frame % (pause + period)
 	off := 0
 	if f >= pause {
 		off = f - pause
@@ -839,8 +847,8 @@ func (m progressModel) marqueeWindow(s string, width int) (text string, moving b
 	for i := range out {
 		out[i] = loop[(off+i)%period]
 	}
-	// shortcut: rune count stands in for display cells; status text is ASCII.
-	return string(out), m.resultAnimating && off > 0
+	// shortcut: rune count stands in for display cells; face names are ASCII.
+	return string(out), off > 0
 }
 
 // fadeStatus dims the outermost cells in steps, blending toward the theme

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -63,6 +64,13 @@ type activeFaceDetectedMsg struct {
 	face string
 }
 
+// profileMarqueeTickMsg advances the highlighted row's horizontal scroll.
+type profileMarqueeTickMsg struct{}
+
+func profileMarqueeTick() tea.Cmd {
+	return tea.Tick(resultTickInterval, func(time.Time) tea.Msg { return profileMarqueeTickMsg{} })
+}
+
 // profileFlowModel implements Backup Profile and Import Backup as one model with
 // internal steps: pick faces, choose a folder (backup), confirm, work, result.
 type profileFlowModel struct {
@@ -91,6 +99,12 @@ type profileFlowModel struct {
 	spinner spinner.Model
 	status  string
 	errMsg  string
+
+	// marquee scrolls only the highlighted row, and only while its text is
+	// actually truncated.
+	marqueeFrame   int
+	marqueeActive  bool
+	marqueeRunning bool
 
 	resultTitle  string
 	resultDetail []string
@@ -306,6 +320,14 @@ func (m profileFlowModel) Update(msg tea.Msg) (profileFlowModel, tea.Cmd) {
 		}
 		return m, nil
 
+	case profileMarqueeTickMsg:
+		if !m.marqueeActive {
+			m.marqueeRunning = false
+			return m, nil
+		}
+		m.marqueeFrame++
+		return m, profileMarqueeTick()
+
 	case spinner.TickMsg:
 		if m.step == stepWorking {
 			var cmd tea.Cmd
@@ -342,6 +364,7 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 			m.search, cmd = m.search.Update(msg)
 			if m.search.Value() != prev {
 				m.applyFilter()
+				return m, tea.Batch(cmd, m.ensureMarquee())
 			}
 			return m, cmd
 		}
@@ -355,15 +378,19 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 		case "up", "k":
 			m.cursor--
 			m.clamp()
+			return m, m.ensureMarquee()
 		case "down", "j":
 			m.cursor++
 			m.clamp()
+			return m, m.ensureMarquee()
 		case "pgup":
 			m.cursor -= m.windowSize()
 			m.clamp()
+			return m, m.ensureMarquee()
 		case "pgdown":
 			m.cursor += m.windowSize()
 			m.clamp()
+			return m, m.ensureMarquee()
 		case " ":
 			if len(m.filtered) > 0 {
 				name := m.rows[m.filtered[m.cursor]].name
@@ -382,6 +409,7 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 				return m, nil
 			}
 			m.errMsg = ""
+			m.marqueeActive = false
 			if m.mode == flowBackup {
 				m.step = stepFolder
 				m.folderInput.Focus()
@@ -649,35 +677,85 @@ func (m profileFlowModel) listView() string {
 		if highlighted {
 			cursor = StyleAccent.Render("❯ ")
 		}
-		marker := StyleDim.Render("○ ")
-		if m.selected[row.name] {
-			marker = StyleSecondary.Render("● ")
-		}
-		nameStyle := StyleText
-		if highlighted {
-			nameStyle = StyleSecondary
-		}
-		line := fmt.Sprintf("%s%s%s", cursor, marker, nameStyle.Render(row.name))
-		if m.width >= 40 {
-			line += "  " + StyleDim.Render(row.archive)
-		}
-		line += "  " + StylePrimary.Render(humanSizeTUI(row.size))
-		if row.active {
-			if m.selected[row.name] {
-				line += StyleSuccess.Render(" ★ active")
-			} else {
-				line += StyleAccent.Render(" ★ active")
-			}
-		}
-		if m.width < 60 {
-			line = ansi.Truncate(line, maxW(m.width-4, 24), "…")
-		}
-		b.WriteString("  " + line + "\n")
+		b.WriteString("  " + cursor + m.rowContent(row, highlighted) + "\n")
 	}
 	for i := end - m.offset; i < window; i++ {
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+func (m profileFlowModel) rowWidth() int {
+	return maxW(m.width-4, 24)
+}
+
+// rowPlain is the row's full text, used for width checks and the marquee.
+func (m profileFlowModel) rowPlain(row faceRow) string {
+	marker := "○ "
+	if m.selected[row.name] {
+		marker = "● "
+	}
+	s := marker + row.name
+	if m.width >= 40 {
+		s += "  " + row.archive
+	}
+	s += "  " + humanSizeTUI(row.size)
+	if row.active {
+		s += " ★ active"
+	}
+	return s
+}
+
+// rowContent renders one row. The highlighted row scrolls horizontally only
+// when its text does not fit; every other row stays truncated.
+func (m profileFlowModel) rowContent(row faceRow, highlighted bool) string {
+	plain := m.rowPlain(row)
+	width := m.rowWidth()
+	if highlighted && len([]rune(plain)) > width {
+		window, moving := marqueeText(plain, width, m.marqueeFrame)
+		if moving {
+			return fadeStatus(window, StyleSecondary, len(fadeSteps))
+		}
+		return StyleSecondary.Render(window)
+	}
+
+	marker := StyleDim.Render("○ ")
+	if m.selected[row.name] {
+		marker = StyleSecondary.Render("● ")
+	}
+	nameStyle := StyleText
+	if highlighted {
+		nameStyle = StyleSecondary
+	}
+	line := marker + nameStyle.Render(row.name)
+	if m.width >= 40 {
+		line += "  " + StyleDim.Render(row.archive)
+	}
+	line += "  " + StylePrimary.Render(humanSizeTUI(row.size))
+	if row.active {
+		if m.selected[row.name] {
+			line += StyleSuccess.Render(" ★ active")
+		} else {
+			line += StyleAccent.Render(" ★ active")
+		}
+	}
+	return ansi.Truncate(line, width, "…")
+}
+
+// ensureMarquee restarts the scroll for the current row and reports whether a
+// tick loop must start. It stays idle when nothing is truncated.
+func (m *profileFlowModel) ensureMarquee() tea.Cmd {
+	m.marqueeFrame = 0
+	m.marqueeActive = false
+	if m.step == stepPick && len(m.filtered) > 0 {
+		plain := m.rowPlain(m.rows[m.filtered[m.cursor]])
+		m.marqueeActive = len([]rune(plain)) > m.rowWidth()
+	}
+	if m.marqueeActive && !m.marqueeRunning {
+		m.marqueeRunning = true
+		return profileMarqueeTick()
+	}
+	return nil
 }
 
 func (m profileFlowModel) countLine() string {
