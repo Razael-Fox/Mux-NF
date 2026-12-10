@@ -3,15 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-  BookOpen,
-  ChevronDown,
-  Code2,
-  House,
-  Menu,
-  TerminalSquare,
-  X,
-} from 'reicon-react';
+import { BookOpen, Code2, House, Menu, TerminalSquare, X } from 'reicon-react';
 import { LangToggle } from '@/components/lang-toggle';
 import { dict, type Lang } from '@/lib/i18n';
 import { GITHUB_AUTHOR_URL, GITHUB_URL } from '@/lib/site';
@@ -29,18 +21,11 @@ export function SiteHeader({
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const [docsOpen, setDocsOpen] = useState(
-    () => pathname?.startsWith('/docs') ?? false
-  );
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setOpen(false);
-  }, [pathname]);
-
-  useEffect(() => {
-    if (pathname?.startsWith('/docs')) setDocsOpen(true);
   }, [pathname]);
 
   useEffect(() => {
@@ -142,55 +127,39 @@ export function SiteHeader({
                 Home
               </Link>
 
-              <button
-                type="button"
-                aria-expanded={docsOpen}
-                aria-controls="docs-submenu"
-                onClick={() => setDocsOpen((v) => !v)}
-                className="flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-base font-medium text-foreground outline-none transition-colors hover:bg-white/5 focus-visible:ring-3 focus-visible:ring-ring"
-              >
+              <p className="flex h-11 items-center gap-3 px-3 text-base font-medium text-muted-foreground">
                 <BookOpen size={20} aria-hidden="true" className="shrink-0" />
                 Docs
-                <ChevronDown
-                  size={18}
-                  aria-hidden="true"
-                  className={`ml-auto shrink-0 transition-transform duration-200 ease-out ${docsOpen ? 'rotate-180' : ''}`}
-                />
-              </button>
-              {docsOpen ? (
-                <ul
-                  id="docs-submenu"
-                  className="ml-4 flex flex-col gap-1 border-l border-white/10 pl-2"
-                >
-                  <li>
-                    <Link
-                      href="/docs"
-                      aria-current={pathname === '/docs' ? 'page' : undefined}
-                      onClick={() => setOpen(false)}
-                      className={subRowClass('/docs')}
-                    >
-                      Build from source
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      href="/docs/headless"
-                      aria-current={
-                        pathname === '/docs/headless' ? 'page' : undefined
-                      }
-                      onClick={() => setOpen(false)}
-                      className={subRowClass('/docs/headless')}
-                    >
-                      <TerminalSquare
-                        size={20}
-                        aria-hidden="true"
-                        className="shrink-0"
-                      />
-                      Headless CLI
-                    </Link>
-                  </li>
-                </ul>
-              ) : null}
+              </p>
+              <ul className="ml-4 flex flex-col gap-1 border-l border-white/10 pl-2">
+                <li>
+                  <Link
+                    href="/docs"
+                    aria-current={pathname === '/docs' ? 'page' : undefined}
+                    onClick={() => setOpen(false)}
+                    className={subRowClass('/docs')}
+                  >
+                    Build from source
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/docs/headless"
+                    aria-current={
+                      pathname === '/docs/headless' ? 'page' : undefined
+                    }
+                    onClick={() => setOpen(false)}
+                    className={subRowClass('/docs/headless')}
+                  >
+                    <TerminalSquare
+                      size={20}
+                      aria-hidden="true"
+                      className="shrink-0"
+                    />
+                    Headless CLI
+                  </Link>
+                </li>
+              </ul>
             </nav>
 
             {lang && onLangChange ? (
