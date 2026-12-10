@@ -3,7 +3,15 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BookOpen, Code2, House, Menu, TerminalSquare, X } from 'reicon-react';
+import {
+  BookOpen,
+  Code2,
+  History,
+  House,
+  Menu,
+  TerminalSquare,
+  X,
+} from 'reicon-react';
 import { LangToggle } from '@/components/lang-toggle';
 import { dict, type Lang } from '@/lib/i18n';
 import { GITHUB_AUTHOR_URL, GITHUB_URL } from '@/lib/site';
@@ -127,8 +135,7 @@ export function SiteHeader({
                 Home
               </Link>
 
-              <p className="flex h-11 items-center gap-3 px-3 text-base font-medium text-muted-foreground">
-                <BookOpen size={20} aria-hidden="true" className="shrink-0" />
+              <p className="px-3 pt-3 pb-1 font-mono text-xs tracking-widest text-tn-comment uppercase">
                 Docs
               </p>
               <ul className="ml-4 flex flex-col gap-1 border-l border-white/10 pl-2">
@@ -139,6 +146,11 @@ export function SiteHeader({
                     onClick={() => setOpen(false)}
                     className={subRowClass('/docs')}
                   >
+                    <BookOpen
+                      size={20}
+                      aria-hidden="true"
+                      className="shrink-0"
+                    />
                     Build from source
                   </Link>
                 </li>
@@ -160,6 +172,16 @@ export function SiteHeader({
                   </Link>
                 </li>
               </ul>
+
+              <Link
+                href="/changelog"
+                aria-current={pathname === '/changelog' ? 'page' : undefined}
+                onClick={() => setOpen(false)}
+                className={`${rowClass} mt-2 ${pathname === '/changelog' ? activeRowClass : ''}`}
+              >
+                <History size={20} aria-hidden="true" className="shrink-0" />
+                Changelog
+              </Link>
             </nav>
 
             {lang && onLangChange ? (
