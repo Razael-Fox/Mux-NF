@@ -662,41 +662,41 @@ func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) 
 
 	files := m.filteredChoiceFiles()
 	n := len(files)
-	switch key {
-	case "esc":
+	switch {
+	case isEsc(msg):
 		m.stop()
 		m.choosing = false
 		m.choiceSearchActive = false
 		return m, func() tea.Msg { return backMsg{} }
-	case "up", "k":
+	case isUp(msg):
 		if n > 0 {
 			m.choiceCursor = (m.choiceCursor - 1 + n) % n
 		}
-	case "down", "j":
+	case isDown(msg):
 		if n > 0 {
 			m.choiceCursor = (m.choiceCursor + 1) % n
 		}
-	case "pgup":
+	case key == "pgup":
 		if n > 0 {
 			m.choiceCursor -= m.choicePageSize()
 			if m.choiceCursor < 0 {
 				m.choiceCursor = 0
 			}
 		}
-	case "pgdown":
+	case key == "pgdown":
 		if n > 0 {
 			m.choiceCursor += m.choicePageSize()
 			if m.choiceCursor >= n {
 				m.choiceCursor = n - 1
 			}
 		}
-	case "home":
+	case isHome(msg):
 		m.choiceCursor = 0
-	case "end":
+	case isEnd(msg):
 		if n > 0 {
 			m.choiceCursor = n - 1
 		}
-	case "enter", " ":
+	case isEnter(msg) || key == " ":
 		if n == 0 {
 			return m, nil // no matching file; cannot select
 		}

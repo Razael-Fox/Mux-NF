@@ -363,13 +363,15 @@ func runHeadlessInstall(cfg platform.Config, requested []string) int {
 		if _, err := os.Stat(zipPath); os.IsNotExist(err) {
 			fmt.Printf("Downloading %s...\n", font.Name)
 			lastPct := -1
-			err := downloader.Download(context.Background(), font.DownloadURL, zipPath, func(_, _ int64, ratio float64) {
+			dlCtx, dlCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			err := downloader.Download(dlCtx, font.DownloadURL, zipPath, func(_, _ int64, ratio float64) {
 				pct := int(math.Round(ratio * 100))
 				if pct != lastPct {
 					fmt.Printf("\rProgress: %d%%", pct)
 					lastPct = pct
 				}
 			})
+			dlCancel()
 			fmt.Println()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Failed to download %s: %v\n", font.Name, err)

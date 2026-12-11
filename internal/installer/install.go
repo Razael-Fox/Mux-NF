@@ -201,7 +201,7 @@ func findFontEntry(zipFiles []*zip.File, entry string) *zip.File {
 // had been extracted from an archive. Used when importing a backup, where the
 // font bytes live in a zip under faces/ rather than an upstream archive layout.
 func ApplyFace(r io.Reader, baseName string, cfg platform.Config) error {
-	if baseName == "" || baseName == "." || baseName == ".." {
+	if baseName == "" || baseName == "." || baseName == ".." || baseName != filepath.Base(baseName) {
 		return errors.New("invalid font file name")
 	}
 	switch cfg.Platform {

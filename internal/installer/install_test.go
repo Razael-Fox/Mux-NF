@@ -2,6 +2,7 @@ package installer
 
 import (
 	"archive/zip"
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -235,5 +236,18 @@ func TestInstallDesktopReportsEachExtractedFile(t *testing.T) {
 		if !found {
 			t.Fatalf("missing callback for %s: %+v", name, extracted)
 		}
+	}
+}
+
+// Regression: a crafted backup manifest face name must not escape FontDest.
+func TestApplyFaceRejectsTraversalName(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux, FontDest: filepath.Join(t.TempDir(), "fonts")}
+	for _, name := range []string{"../../evil.ttf", "sub/evil.ttf", "/abs/evil.ttf"} {
+		if err := ApplyFace(bytes.NewReader([]byte("font")), name, cfg); err == nil {
+			t.Fatalf("ApplyFace(%q) accepted traversal name", name)
+		}
+	}
+	if err := ApplyFace(bytes.NewReader([]byte("font")), "Good.ttf", cfg); err != nil {
+		t.Fatalf("ApplyFace(valid) rejected: %v", err)
 	}
 }

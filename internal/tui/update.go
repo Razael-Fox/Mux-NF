@@ -3,8 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"os"
-	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -81,21 +79,4 @@ func footerNotice(icon, text string) string {
 		style = StyleSuccess
 	}
 	return "\n  " + style.Render(icon+" ") + StyleText.Render(text)
-}
-
-// debugUpdateNotice renders a preview of the update notification for UI
-// debugging, without waiting for a real release. It is inert unless
-// MUX_NF_DEBUG_UPDATE is set (any value; "1" shows a placeholder version).
-//
-// DEBUG ONLY: comment out or delete its single call in AppModel.View (and this
-// function) to remove the feature entirely.
-func debugUpdateNotice() string {
-	v := strings.TrimSpace(os.Getenv("MUX_NF_DEBUG_UPDATE"))
-	if v == "" {
-		return ""
-	}
-	if v == "1" {
-		v = "v9.9.9"
-	}
-	return footerNotice("↑", "Update available: "+v+" (debug)")
 }

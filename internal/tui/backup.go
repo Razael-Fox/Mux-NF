@@ -380,12 +380,12 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 			}
 			return m, cmd
 		}
-		switch key {
-		case "/":
+		switch {
+		case key == "/":
 			m.searchOn = true
 			m.search.Focus()
 			return m, blinkCmd()
-		case "esc":
+		case isEsc(msg):
 			// A confirmed search filter is cancelled first; selections stay.
 			if strings.TrimSpace(m.search.Value()) != "" {
 				m.search.SetValue("")
@@ -393,31 +393,31 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 				return m, m.ensureMarquee()
 			}
 			return m, func() tea.Msg { return backMsg{} }
-		case "up", "k":
+		case isUp(msg):
 			m.cursor--
 			m.clamp()
 			return m, m.ensureMarquee()
-		case "down", "j":
+		case isDown(msg):
 			m.cursor++
 			m.clamp()
 			return m, m.ensureMarquee()
-		case "pgup":
+		case key == "pgup":
 			m.cursor -= m.windowSize()
 			m.clamp()
 			return m, m.ensureMarquee()
-		case "pgdown":
+		case key == "pgdown":
 			m.cursor += m.windowSize()
 			m.clamp()
 			return m, m.ensureMarquee()
-		case "home":
+		case isHome(msg):
 			m.cursor = 0
 			m.clamp()
 			return m, m.ensureMarquee()
-		case "end":
+		case isEnd(msg):
 			m.cursor = len(m.filtered) - 1
 			m.clamp()
 			return m, m.ensureMarquee()
-		case " ":
+		case key == " ":
 			if len(m.filtered) > 0 {
 				name := m.rows[m.filtered[m.cursor]].name
 				if m.selected[name] {
@@ -426,7 +426,7 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 					m.selected[name] = true
 				}
 			}
-		case "a", "A":
+		case key == "a" || key == "A":
 			// Toggle-select every face in the current filter.
 			allSelected := len(m.filtered) > 0
 			for _, idx := range m.filtered {
@@ -443,7 +443,7 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 					m.selected[name] = true
 				}
 			}
-		case "enter":
+		case isEnter(msg):
 			if len(m.selected) == 0 {
 				m.errMsg = "Select at least one face to back up."
 				if m.mode == flowImport {

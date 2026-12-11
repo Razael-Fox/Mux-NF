@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/Razael-Fox/Mux-NF/internal/github"
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
 	"github.com/Razael-Fox/Mux-NF/internal/updater"
 )
@@ -41,6 +42,7 @@ func TestAutomaticUpdateCheckIsSilentWhenCurrent(t *testing.T) {
 
 func TestManualUpdateCheckAsksForConfirmation(t *testing.T) {
 	app := NewApp(platform.Config{Platform: platform.Linux}, "2.2.0")
+	app.screen = screenUpdating // as after ActionUpdate navigates there
 
 	m, _ := app.Update(updateCheckMsg{manual: true, result: updater.Result{Current: "2.2.0", Latest: "v2.3.0"}})
 	app = m.(AppModel)
@@ -54,6 +56,7 @@ func TestManualUpdateCheckAsksForConfirmation(t *testing.T) {
 
 func TestManualUpdateCheckWhenCurrent(t *testing.T) {
 	app := NewApp(platform.Config{Platform: platform.Linux}, "2.2.0")
+	app.screen = screenUpdating // as after ActionUpdate navigates there
 
 	m, _ := app.Update(updateCheckMsg{manual: true, result: updater.Result{Current: "2.2.0", Latest: "v2.2.0"}})
 	app = m.(AppModel)
@@ -70,6 +73,7 @@ func TestManualUpdateCheckWhenCurrent(t *testing.T) {
 
 func TestManualUpdateCheckError(t *testing.T) {
 	app := NewApp(platform.Config{Platform: platform.Linux}, "2.2.0")
+	app.screen = screenUpdating // as after ActionUpdate navigates there
 
 	m, _ := app.Update(updateCheckMsg{manual: true, err: errTestUpdate})
 	app = m.(AppModel)
@@ -104,6 +108,7 @@ func TestUpdateDoneReportsResult(t *testing.T) {
 // without it arrow/Esc/Enter were dead and the dialog hung.
 func TestUpdateConfirmForwardsKeys(t *testing.T) {
 	app := NewApp(platform.Config{Platform: platform.Linux}, "2.2.0")
+	app.screen = screenUpdating // as after ActionUpdate navigates there
 	m, _ := app.Update(updateCheckMsg{manual: true, result: updater.Result{Current: "2.2.0", Latest: "v2.3.0"}})
 	app = m.(AppModel)
 	if app.screen != screenUpdateConfirm {
@@ -140,3 +145,46 @@ var errTestUpdate = testError("boom")
 type testError string
 
 func (e testError) Error() string { return string(e) }
+
+// Stale/duplicate confirm results must not fall through to cache-clear.
+func TestStaleConfirmResultIgnored(t *testing.T) {
+	app := NewApp(platform.Config{Platform: platform.Linux}, "2.2.0")
+	app.screen = screenUpdating
+	app.updating = true
+	m, cmd := app.Update(confirmResultMsg{confirmed: true})
+	app = m.(AppModel)
+	if app.screen != screenUpdating {
+		t.Fatalf("stale confirm changed screen to %v (cache-clear fallthrough?)", app.screen)
+	}
+	if cmd != nil {
+		t.Fatal("stale confirm should produce no command")
+	}
+}
+
+// Duplicate fontsConfirmedMsg after processing started must be ignored.
+func TestDuplicateFontsConfirmedIgnored(t *testing.T) {
+	app := NewApp(platform.Config{Platform: platform.Linux}, "2.2.0")
+	app.screen = screenProcessing
+	m, cmd := app.Update(fontsConfirmedMsg{fonts: []github.FontAsset{{Name: "X.zip"}}})
+	app = m.(AppModel)
+	if app.screen != screenProcessing || cmd != nil {
+		t.Fatalf("duplicate confirm hijacked processing: screen=%v cmd=%v", app.screen, cmd)
+	}
+}
+
+// Esc cancels the spinner screens while a check/fetch is in flight.
+func TestEscCancelsFetching(t *testing.T) {
+	app := NewApp(platform.Config{Platform: platform.Linux}, "2.2.0")
+	app.navigateTo(screenFetching)
+	m, _ := app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	app = m.(AppModel)
+	if app.screen != screenMenu {
+		t.Fatalf("Esc on fetching should return to menu, got %v", app.screen)
+	}
+	// Late fetch result must not hijack navigation back.
+	m, _ = app.Update(fontsFetchedMsg{result: github.FetchResult{Assets: []github.FontAsset{{Name: "X.zip"}}}})
+	app = m.(AppModel)
+	if app.screen != screenMenu {
+		t.Fatalf("stale fetch result hijacked screen to %v", app.screen)
+	}
+}
