@@ -620,7 +620,7 @@ func (m AppModel) View() string {
 	// where there is room for them.
 	if m.screen == screenMenu {
 		// DEBUG update notification preview: comment out or delete this line to disable.
-		b.WriteString(debugUpdateNotice())
+		// b.WriteString(debugUpdateNotice())
 		b.WriteString(m.updateFooterView())
 	}
 
