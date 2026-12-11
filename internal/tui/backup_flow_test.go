@@ -34,6 +34,66 @@ func testProfileConfig(t *testing.T) (platform.Config, string) {
 	return cfg, dir
 }
 
+func TestProfilePickSelectAllTogglesFiltered(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Termux, CacheDir: t.TempDir()}
+	m := newProfileFlow(flowBackup, cfg, "2.3.2", 80, 24)
+	m.rows = []faceRow{
+		{name: "A.ttf", archive: "A.zip", size: 1},
+		{name: "B.ttf", archive: "B.zip", size: 1},
+		{name: "C.ttf", archive: "C.zip", size: 1},
+	}
+	m.applyFilter()
+
+	m, _ = m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+	if len(m.selected) != 3 {
+		t.Fatalf("expected all 3 selected, got %v", m.selected)
+	}
+	if !strings.Contains(m.View(), "[A] All") {
+		t.Fatalf("expected select-all hint in footer:\n%s", m.View())
+	}
+
+	m, _ = m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+	if len(m.selected) != 0 {
+		t.Fatalf("expected selection cleared, got %v", m.selected)
+	}
+}
+
+func TestProfilePickEscClearsConfirmedFilterBeforeBack(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Termux, CacheDir: t.TempDir()}
+	m := newProfileFlow(flowBackup, cfg, "2.3.2", 80, 24)
+	m.rows = []faceRow{
+		{name: "Alpha.ttf", archive: "A.zip", size: 1},
+		{name: "Beta.ttf", archive: "B.zip", size: 1},
+	}
+	m.search.SetValue("Alpha")
+	m.applyFilter()
+
+	// Select all within the filter, then Esc: filter clears, selection stays.
+	m, _ = m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+	if len(m.selected) != 1 {
+		t.Fatalf("expected only filtered face selected, got %v", m.selected)
+	}
+	m, escCmd := m.handleKey(tea.KeyMsg{Type: tea.KeyEscape})
+	if m.step != stepPick || m.search.Value() != "" || len(m.filtered) != 2 {
+		t.Fatalf("expected filter cleared on pick step, step=%v value=%q filtered=%d", m.step, m.search.Value(), len(m.filtered))
+	}
+	if escCmd != nil {
+		t.Fatalf("expected no command when clearing filter, got %v", escCmd)
+	}
+	if len(m.selected) != 1 {
+		t.Fatalf("expected selection kept after clearing filter, got %v", m.selected)
+	}
+
+	// Second Esc (no filter left) goes back.
+	_, escCmd = m.handleKey(tea.KeyMsg{Type: tea.KeyEscape})
+	if escCmd == nil {
+		t.Fatal("expected back command on second Esc")
+	}
+	if _, ok := escCmd().(backMsg); !ok {
+		t.Fatalf("expected backMsg on second Esc, got %T", escCmd())
+	}
+}
+
 func TestProfileFlowBackupExports(t *testing.T) {
 	cfg, dir := testProfileConfig(t)
 	m := newProfileFlow(flowBackup, cfg, "2.3.2", 80, 24)

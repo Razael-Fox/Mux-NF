@@ -308,9 +308,9 @@ func (m profileFlowModel) Update(msg tea.Msg) (profileFlowModel, tea.Cmd) {
 		m.step = stepResult
 		m.resultTitle = "✓ Backup exported"
 		m.resultDetail = []string{
-			fmt.Sprintf("%d %s, %s", msg.count, plural(msg.count, "face", "faces"), humanSizeTUI(m.selectedSize())),
-			msg.path,
-			"Active font saved in profile.",
+			fmt.Sprintf("Faces  : %d %s, %s", msg.count, plural(msg.count, "face", "faces"), humanSizeTUI(m.selectedSize())),
+			"File   : " + msg.path,
+			"Active : saved in profile.",
 		}
 		return m, nil
 
@@ -323,9 +323,9 @@ func (m profileFlowModel) Update(msg tea.Msg) (profileFlowModel, tea.Cmd) {
 		}
 		m.step = stepResult
 		m.resultTitle = "✓ Backup imported"
-		m.resultDetail = []string{fmt.Sprintf("%d face(s) restored.", len(msg.res.Applied))}
+		m.resultDetail = []string{fmt.Sprintf("Faces  : %d %s restored.", len(msg.res.Applied), plural(len(msg.res.Applied), "face", "faces"))}
 		if msg.res.ActiveApplied != "" {
-			m.resultDetail = append(m.resultDetail, "Active font applied: "+msg.res.ActiveApplied)
+			m.resultDetail = append(m.resultDetail, "Active : "+msg.res.ActiveApplied+" applied")
 		}
 		return m, nil
 
@@ -383,6 +383,12 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 			m.search.Focus()
 			return m, textinput.Blink
 		case "esc":
+			// A confirmed search filter is cancelled first; selections stay.
+			if strings.TrimSpace(m.search.Value()) != "" {
+				m.search.SetValue("")
+				m.applyFilter()
+				return m, m.ensureMarquee()
+			}
 			return m, func() tea.Msg { return backMsg{} }
 		case "up", "k":
 			m.cursor--
@@ -404,6 +410,23 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 			if len(m.filtered) > 0 {
 				name := m.rows[m.filtered[m.cursor]].name
 				if m.selected[name] {
+					delete(m.selected, name)
+				} else {
+					m.selected[name] = true
+				}
+			}
+		case "a", "A":
+			// Toggle-select every face in the current filter.
+			allSelected := len(m.filtered) > 0
+			for _, idx := range m.filtered {
+				if !m.selected[m.rows[idx].name] {
+					allSelected = false
+					break
+				}
+			}
+			for _, idx := range m.filtered {
+				name := m.rows[idx].name
+				if allSelected {
 					delete(m.selected, name)
 				} else {
 					m.selected[name] = true
@@ -953,13 +976,9 @@ func (m profileFlowModel) rowContent(row faceRow, highlighted bool) string {
 	if m.width >= 40 {
 		line += "  " + StyleDim.Render(row.archive)
 	}
-	line += "  " + StylePrimary.Render(humanSizeTUI(row.size))
+	line += "  " + StyleDim.Render(humanSizeTUI(row.size))
 	if row.active {
-		if m.selected[row.name] {
-			line += StyleSuccess.Render(" ★ active")
-		} else {
-			line += StyleAccent.Render(" ★ active")
-		}
+		line += StyleSuccess.Render(" ★ active")
 	}
 	return ansi.Truncate(line, width, "…")
 }
@@ -991,7 +1010,11 @@ func (m profileFlowModel) countLine() string {
 }
 
 func (m profileFlowModel) pickHelp() string {
-	return "[↑↓] Navigate • [Space] Toggle • [Enter] Continue • [/] Search • [Esc] Back"
+	esc := "Back"
+	if strings.TrimSpace(m.search.Value()) != "" {
+		esc = "Clear"
+	}
+	return fmt.Sprintf("[↑↓] Navigate • [Space] Toggle • [A] All • [Enter] Continue • [/] Search • [Esc] %s", esc)
 }
 
 func (m profileFlowModel) confirmView() string {
@@ -1001,7 +1024,7 @@ func (m profileFlowModel) confirmView() string {
 	if m.mode == flowImport {
 		action = "Import"
 	}
-	b.WriteString("  " + StyleWarning.Render(fmt.Sprintf("%s %d %s (%s)?", action, len(selected), plural(len(selected), "face", "faces"), humanSizeTUI(m.selectedSize()))) + "\n\n")
+	b.WriteString("  " + StyleText.Render(fmt.Sprintf("%s %d %s (%s)?", action, len(selected), plural(len(selected), "face", "faces"), humanSizeTUI(m.selectedSize()))) + "\n\n")
 
 	var lines []string
 	if m.mode == flowBackup {
