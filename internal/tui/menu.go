@@ -33,10 +33,12 @@ type menuSelectedMsg struct {
 type menuModel struct {
 	options []menuOption
 	cursor  int
+	width   int
 }
 
 func newMenuModel() menuModel {
 	return menuModel{
+		width: 80,
 		options: []menuOption{
 			{label: "Install New Fonts", action: ActionInstall},
 			{label: "Switch Active Font", action: ActionSwitch},
@@ -54,20 +56,26 @@ func newMenuModel() menuModel {
 func (m menuModel) Update(msg tea.Msg) (menuModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		switch msg.String() {
-		case "up", "k":
+		switch {
+		case isUp(msg):
 			if m.cursor > 0 {
 				m.cursor--
 			} else {
 				m.cursor = len(m.options) - 1
 			}
-		case "down", "j":
+		case isDown(msg):
 			if m.cursor < len(m.options)-1 {
 				m.cursor++
 			} else {
 				m.cursor = 0
 			}
-		case "enter":
+		case isHome(msg):
+			m.cursor = 0
+		case isEnd(msg):
+			m.cursor = len(m.options) - 1
+		case msg.String() == "q":
+			return m, func() tea.Msg { return menuSelectedMsg{action: ActionExit} }
+		case isEnter(msg):
 			action := m.options[m.cursor].action
 			return m, func() tea.Msg {
 				return menuSelectedMsg{action: action}
@@ -92,6 +100,10 @@ func (m menuModel) View() string {
 		}
 	}
 
-	b.WriteString("\n  " + StyleDim.Render("[↑↓] Navigate  •  [Enter] Select"))
+	w := m.width
+	if w <= 0 {
+		w = 80
+	}
+	b.WriteString("\n" + renderHelp("[↑↓] Navigate (j/k)  •  [Enter] Select  •  [Q] Quit", w))
 	return b.String()
 }

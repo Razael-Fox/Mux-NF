@@ -70,6 +70,9 @@ type activeFaceDetectedMsg struct {
 type profileMarqueeTickMsg struct{}
 
 func profileMarqueeTick() tea.Cmd {
+	if reducedMotion() {
+		return nil
+	}
 	return tea.Tick(resultTickInterval, func(time.Time) tea.Msg { return profileMarqueeTickMsg{} })
 }
 
@@ -381,7 +384,7 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 		case "/":
 			m.searchOn = true
 			m.search.Focus()
-			return m, textinput.Blink
+			return m, blinkCmd()
 		case "esc":
 			// A confirmed search filter is cancelled first; selections stay.
 			if strings.TrimSpace(m.search.Value()) != "" {
@@ -404,6 +407,14 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 			return m, m.ensureMarquee()
 		case "pgdown":
 			m.cursor += m.windowSize()
+			m.clamp()
+			return m, m.ensureMarquee()
+		case "home":
+			m.cursor = 0
+			m.clamp()
+			return m, m.ensureMarquee()
+		case "end":
+			m.cursor = len(m.filtered) - 1
 			m.clamp()
 			return m, m.ensureMarquee()
 		case " ":
@@ -446,7 +457,7 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 				m.step = stepFolder
 				m.folderInput.Focus()
 				m.refreshSuggestions()
-				return m, textinput.Blink
+				return m, blinkCmd()
 			}
 			m.step = stepConfirm
 		}
@@ -538,9 +549,9 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 				m.status = "Importing..."
 			}
 			if m.mode == flowBackup {
-				return m, tea.Batch(m.spinner.Tick, m.exportCmd())
+				return m, tea.Batch(spinnerTickCmd(m.spinner), m.exportCmd())
 			}
-			return m, tea.Batch(m.spinner.Tick, m.importCmd())
+			return m, tea.Batch(spinnerTickCmd(m.spinner), m.importCmd())
 		}
 		return m, nil
 
@@ -1014,7 +1025,7 @@ func (m profileFlowModel) pickHelp() string {
 	if strings.TrimSpace(m.search.Value()) != "" {
 		esc = "Clear"
 	}
-	return fmt.Sprintf("[↑↓] Navigate • [Space] Toggle • [A] All • [Enter] Continue • [/] Search • [Esc] %s", esc)
+	return fmt.Sprintf("[↑↓] Navigate (k/j) • [Space] Toggle • [A] All • [Enter] Continue • [/] Search • [Esc] %s", esc)
 }
 
 func (m profileFlowModel) confirmView() string {

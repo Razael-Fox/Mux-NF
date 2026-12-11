@@ -143,6 +143,6 @@ func (m logViewerModel) View() string {
 		b.WriteString("  " + line + "\n")
 	}
 
-	b.WriteString("\n  " + StyleDim.Render("[↑↓] Scroll  •  [C] Clear  •  [Q/Esc] Close"))
+	b.WriteString("\n" + renderHelp("[↑↓/PgUp/PgDn] Scroll  •  [C] Clear  •  [Q/Esc] Close", m.viewport.Width+8))
 	return b.String()
 }

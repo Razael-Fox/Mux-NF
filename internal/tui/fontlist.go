@@ -126,7 +126,7 @@ func (m *fontListModel) clampScroll() {
 }
 
 func (m fontListModel) Init() tea.Cmd {
-	return textinput.Blink
+	return blinkCmd()
 }
 
 func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
@@ -150,11 +150,17 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 			return m, nil
 		}
 
+		// While searching, j/k and Home/End type/move in the field instead
+		// of navigating the list.
+		if m.searchActive && (key == "k" || key == "j" || key == "home" || key == "end") {
+			return m.updateSearch(msg)
+		}
+
 		switch key {
 		case "esc":
 			return m, func() tea.Msg { return backMsg{} }
 
-		case "up":
+		case "up", "k":
 			n := len(m.filtered)
 			if n > 0 {
 				if m.cursor > 0 {
@@ -166,7 +172,7 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 			}
 			return m, nil
 
-		case "down":
+		case "down", "j":
 			n := len(m.filtered)
 			if n > 0 {
 				if m.cursor < n-1 {
@@ -174,6 +180,20 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 				} else {
 					m.cursor = 0
 				}
+				m.clampScroll()
+			}
+			return m, nil
+
+		case "home":
+			if len(m.filtered) > 0 {
+				m.cursor = 0
+				m.clampScroll()
+			}
+			return m, nil
+
+		case "end":
+			if n := len(m.filtered); n > 0 {
+				m.cursor = n - 1
 				m.clampScroll()
 			}
 			return m, nil
@@ -237,15 +257,21 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 
 	// When search is revealed, route typing into it normally.
 	if m.searchActive {
-		prevVal := m.search.Value()
-		var cmd tea.Cmd
-		m.search, cmd = m.search.Update(msg)
-		if m.search.Value() != prevVal {
-			m.applyFilter()
-		}
-		return m, cmd
+		return m.updateSearch(msg)
 	}
 	return m, nil
+}
+
+// updateSearch feeds a keystroke to the search field and re-filters when
+// the query text changes.
+func (m fontListModel) updateSearch(msg tea.Msg) (fontListModel, tea.Cmd) {
+	prevVal := m.search.Value()
+	var cmd tea.Cmd
+	m.search, cmd = m.search.Update(msg)
+	if m.search.Value() != prevVal {
+		m.applyFilter()
+	}
+	return m, cmd
 }
 
 func (m fontListModel) View() string {
@@ -356,19 +382,16 @@ func (m fontListModel) View() string {
 		b.WriteString("  " + StylePrimary.Render(ansi.Truncate(countLine, maxLineW, "…")) + "\n")
 	}
 
-	helpText := "[↑↓] Navigate • [Enter] Select • [/] Search • [Esc] Back"
+	helpText := "[↑↓] Navigate (k/j) • [Enter] Select • [/] Search • [Esc] Back"
 	if m.multiSelect {
 		if len(m.selected) > 0 {
-			helpText = fmt.Sprintf("[Space] Toggle • [Enter] Install %d • [/] Search • [Esc] Back", len(m.selected))
+			helpText = fmt.Sprintf("[↑↓] Navigate (k/j) • [Space] Toggle • [Enter] Install %d • [/] Search • [Esc] Back", len(m.selected))
 		} else {
-			helpText = "[↑↓] Navigate • [Enter] Install • [Space] Mark • [/] Search • [Esc] Back"
+			helpText = "[↑↓] Navigate (k/j) • [Enter] Install • [Space] Mark • [/] Search • [Esc] Back"
 		}
 	}
 	// Wrap (don't truncate) so no navigation key is ever cut off.
-	wrapped := ansi.Wrap(helpText, maxLineW, " ")
-	for _, line := range strings.Split(wrapped, "\n") {
-		b.WriteString("  " + StyleDim.Render(line) + "\n")
-	}
+	b.WriteString(renderHelp(helpText, m.termWidth) + "\n")
 
 	return b.String()
 }

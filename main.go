@@ -734,6 +734,7 @@ func runUpdate(cfg platform.Config, apply bool) int {
 }
 
 func main() {
+	tui.ApplyColorEnv()
 	cfg := platform.Detect()
 	if err := platform.EnsureDirs(cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to initialize directories: %v\n", err)

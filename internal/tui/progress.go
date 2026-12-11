@@ -93,6 +93,9 @@ const (
 )
 
 func resultTick() tea.Cmd {
+	if reducedMotion() {
+		return nil
+	}
 	return tea.Tick(resultTickInterval, func(time.Time) tea.Msg { return resultTickMsg{} })
 }
 
@@ -636,7 +639,7 @@ func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) 
 	if key == "/" && !m.choiceSearchActive {
 		m.choiceSearchActive = true
 		m.choiceSearch.Focus()
-		return m, textinput.Blink
+		return m, blinkCmd()
 	}
 
 	if m.choiceSearchActive {
@@ -687,6 +690,12 @@ func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) 
 				m.choiceCursor = n - 1
 			}
 		}
+	case "home":
+		m.choiceCursor = 0
+	case "end":
+		if n > 0 {
+			m.choiceCursor = n - 1
+		}
 	case "enter", " ":
 		if n == 0 {
 			return m, nil // no matching file; cannot select
@@ -708,15 +717,17 @@ func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) 
 }
 
 // handleDecisionKey handles install-now-or-later: install now or later.
+// Esc means "Later" — the safe choice, matching confirm dialogs where Esc
+// is the non-destructive default.
 func (m progressModel) handleDecisionKey(msg tea.KeyMsg) (progressModel, tea.Cmd) {
-	switch msg.String() {
-	case "left", "h", "right", "l", "tab", "up", "k", "down", "j":
+	switch {
+	case isToggle(msg):
 		m.decisionCursor = 1 - m.decisionCursor
-	case "y":
+	case msg.String() == "y":
 		return m.sendDecision(true)
-	case "n":
+	case msg.String() == "n", isEsc(msg):
 		return m.sendDecision(false)
-	case "enter", " ":
+	case isEnter(msg) || msg.String() == " ":
 		return m.sendDecision(m.decisionCursor == 0)
 	}
 	return m, nil
@@ -1252,7 +1263,7 @@ func (m progressModel) choiceView() string {
 		countLine := fmt.Sprintf("Showing %d–%d of %d files", start+1, end, total)
 		b.WriteString("  " + StylePrimary.Render(ansi.Truncate(countLine, maxLineW, "…")) + "\n")
 	}
-	b.WriteString("  " + StyleDim.Render(ansi.Truncate("[Enter] Apply • [/] Search • [Esc] Cancel", maxLineW, "…")))
+	b.WriteString(renderHelp("[↑↓] Navigate (k/j) • [Enter] Apply • [/] Search • [Esc] Cancel", m.termWidth))
 
 	return b.String()
 }
@@ -1280,7 +1291,7 @@ func (m progressModel) decisionView() string {
 		later = StyleAccent.Render(" ❯ ") + StyleSecondary.Render("Later")
 	}
 	b.WriteString(fmt.Sprintf("  %s   %s\n\n", now, later))
-	b.WriteString("  " + StyleDim.Render(ansi.Truncate("[←/→] Select • [Enter] Confirm • [Y/N]", maxLineW, "…")))
+	b.WriteString(renderHelp("[←/→] Select • [Enter] Confirm • [Esc] Later • [Y/N]", m.termWidth))
 
 	return b.String()
 }

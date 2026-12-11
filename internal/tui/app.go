@@ -159,19 +159,22 @@ func parseEnvInt(keys ...string) int {
 
 // NewApp creates a new root Bubbletea model.
 func NewApp(cfg platform.Config, version string) AppModel {
+	ApplyColorEnv()
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = StyleSecondary
 
 	w, h := detectInitialTermSize()
 
+	menu := newMenuModel()
+	menu.width = w
 	return AppModel{
 		cfg:            cfg,
 		version:        version,
 		screen:         screenMenu,
 		width:          w,
 		height:         h,
-		menu:           newMenuModel(),
+		menu:           menu,
 		spinner:        sp,
 		checkingOnline: true,
 	}
@@ -258,13 +261,16 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Height > 0 {
 			m.height = msg.Height
 		}
+		if m.screen == screenMenu {
+			m.menu.width = m.width
+		}
 		if m.screen == screenInstallSelect || m.screen == screenSwitchSelect {
 			m.fontList.setSize(m.width, m.height)
 		}
 		if m.screen == screenProcessing {
 			m.progress.setSize(m.width, m.height)
 		}
-		if m.screen == screenClearConfirm || m.screen == screenRestoreConfirm {
+		if m.screen == screenClearConfirm || m.screen == screenRestoreConfirm || m.screen == screenUpdateConfirm {
 			m.confirm.termWidth = m.width
 		}
 		if m.screen == screenLogs {
@@ -429,10 +435,10 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.updateStatus = fmt.Sprintf("Updating Mux-NF to %s...", res.Latest)
 			m.navigateTo(screenUpdating)
-			return m, tea.Batch(m.spinner.Tick, applyUpdateCmd(*res))
+			return m, tea.Batch(spinnerTickCmd(m.spinner), applyUpdateCmd(*res))
 		}
 		m.navigateTo(screenClearing)
-		return m, tea.Batch(m.spinner.Tick, clearCacheCmd(m.cfg.CacheDir, m.cfg.LogFile))
+		return m, tea.Batch(spinnerTickCmd(m.spinner), clearCacheCmd(m.cfg.CacheDir, m.cfg.LogFile))
 
 	case cacheClearedMsg:
 		if msg.err != nil {
@@ -449,7 +455,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.action {
 		case ActionInstall:
 			m.navigateTo(screenFetching)
-			return m, tea.Batch(m.spinner.Tick, fetchFontsCmd(m.cfg.CacheDir))
+			return m, tea.Batch(spinnerTickCmd(m.spinner), fetchFontsCmd(m.cfg.CacheDir))
 
 		case ActionSwitch:
 			cached, err := github.ListCached(m.cfg.CacheDir)
@@ -544,7 +550,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.updateHintIcon = ""
 			m.updateStatus = "Checking for updates..."
 			m.navigateTo(screenUpdating)
-			return m, tea.Batch(m.spinner.Tick, checkUpdateCmd(m.cfg, m.version, true))
+			return m, tea.Batch(spinnerTickCmd(m.spinner), checkUpdateCmd(m.cfg, m.version, true))
 
 		case ActionExit:
 			return m, tea.Quit

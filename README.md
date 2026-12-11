@@ -177,9 +177,11 @@ Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Ba
 
 ### Navigation
 
-In the menu use `↑`/`↓` (or `j`/`k`) and `Enter`. In the font list, typing goes straight into the search box; use `↑`/`↓`, `PgUp`/`PgDn`, `Space` to toggle a selection, `Enter` to confirm, and `Esc` to go back.
+In the menu use `↑`/`↓` (or `j`/`k`, `Home`/`End`) and `Enter`; `q` quits. In the font list use `↑`/`↓` (or `k`/`j` while search is closed), `PgUp`/`PgDn`, `Home`/`End`, `Space` to toggle a selection, `Enter` to confirm, and `Esc` to go back. Press `/` to reveal the search box (then `j`/`k` type into it); `Esc` closes search and clears the filter first.
 
-**Back/cancel is dynamic.** `Esc` cancels the current action and returns to the screen you opened it from (e.g. cancelling a download returns to font selection, not always the main menu); the same rule applies on every page. `Ctrl+C` quits.
+**Back/cancel is dynamic.** `Esc` cancels the current action and returns to the screen you opened it from (e.g. cancelling a download returns to font selection, not always the main menu); the same rule applies on every page. In confirmations `Esc` chooses the safe option (**No** / **Later**). `Ctrl+C` quits.
+
+**Accessibility settings.** Set `NO_COLOR=1` (or a `TERM=dumb` terminal) to disable colors, and `MUX_NF_REDUCED_MOTION=1` to stop status animations, marquees, spinners, and the blinking cursor.
 
 ### Headless CLI Mode
 

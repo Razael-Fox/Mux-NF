@@ -32,9 +32,11 @@ func newConfirmModel(message string, termWidth int) confirmModel {
 func (m confirmModel) Update(msg tea.Msg) (confirmModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		switch strings.ToLower(msg.String()) {
-		case "left", "right", "h", "l", "tab":
+		if isToggle(msg) {
 			m.yes = !m.yes
+			return m, nil
+		}
+		switch strings.ToLower(msg.String()) {
 		case "y":
 			return m, func() tea.Msg { return confirmResultMsg{confirmed: true} }
 		case "n", "esc":
@@ -70,6 +72,6 @@ func (m confirmModel) View() string {
 	}
 
 	b.WriteString(fmt.Sprintf("  %s   %s\n\n", yesLabel, noLabel))
-	b.WriteString("  " + StyleDim.Render("[←/→] Select  •  [Enter] Confirm  •  [Y/N]"))
+	b.WriteString(renderHelp("[←/→/↑↓] Select  •  [Enter] Confirm  •  [Y/N]", m.termWidth))
 	return b.String()
 }
