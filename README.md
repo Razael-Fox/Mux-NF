@@ -273,7 +273,7 @@ On Termux, installing a font replaces `~/.termux/font.ttf` and runs `termux-relo
 
 `.github/workflows/release.yml` triggers on **any commit push** (and **Run workflow**):
 
-- **Version number is `VERSION`** (repo root, semver `X.Y.Z`), set **manually** per change; the workflow validates it and stamps `main.Version`. It is **not** auto-created/bumped.
+- **Version number is `VERSION`** (repo root, semver `X.Y.Z`), set **manually once per release cycle** (the number counts releases, not changes inside one); the workflow validates it and stamps `main.Version`. It is **not** auto-created/bumped.
 - **Pushes to `main`** → stable **release**: `vMAJOR.MINOR.PATCH` from `VERSION`, marked *latest*, not pre-release.
 - **Pushes to any non-`main` branch** → **pre-release / beta**: `vX.Y.Z-beta.<sha>`, marked *pre-release*, not *latest*.
 - **Changelog** auto-generated from commits since the last stable tag: each commit message linked to its commit hash.

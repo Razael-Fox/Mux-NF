@@ -7,8 +7,8 @@ name: Release
 #   branch
 # - `workflow_dispatch`   -> classified by the ref it is run on.
 #
-# Version number: read from repo `VERSION` file; set it MANUALLY per change
-# (semver X.Y.Z). Workflow validates it and does NOT auto-create/bump numbers.
+# Version number: read from repo `VERSION` file; set it MANUALLY once per
+# release cycle (semver X.Y.Z). Workflow validates it, never auto-creates it.
 #
 # Append-only tags: the workflow FAILS if the target tag (vX.Y.Z stable, or
 # vX.Y.Z-beta.<sha> pre-release) already exists locally or on origin; it never
@@ -64,7 +64,7 @@ jobs:
           fi
 
           # Version number source of truth: repo `VERSION` file, set MANUALLY
-          # per change (semver X.Y.Z). NO automatic version-number creation.
+          # once per release cycle (semver X.Y.Z). NO automatic creation.
           app_version="$(cat VERSION 2>/dev/null | tr -d '[:space:]' || true)"
           if [ -z "${app_version}" ]; then
             echo "::error::VERSION file is missing or empty; add a semver X.Y.Z number" >&2

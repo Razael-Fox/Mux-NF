@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "We're on branch v2 after v2.0.0 was released on main. I'm adding a backwards-compatible feature and have made 5 commits. What version should VERSION say and should I bump per commit?",
-      "expected_output": "Option B: set VERSION=2.1.0 (MINOR) once on v2 before commits, keep main.Version in sync, do NOT re-bump per commit; pushes produce v2.1.0-beta.<sha>; merge to main yields stable v2.1.0.",
+      "expected_output": "Option B: set VERSION=2.1.0 (MINOR) once at cycle start on the dev branch before commits, keep main.Version in sync, do NOT re-bump per commit, feature, or fix; pushes produce v2.1.0-beta.<sha>; merge to main yields stable v2.1.0.",
       "files": []
     },
     {
@@ -28,7 +28,13 @@
     {
       "id": 5,
       "prompt": "On branch v2, after setting VERSION=2.1.0, should every subsequent commit also update VERSION?",
-      "expected_output": "No. Option B = bump once per change, not per commit; pre-releases are uniquified by <sha>; keep version same until merged to main.",
+      "expected_output": "No. Option B = bump once per release cycle, not per change/feature/fix/commit; pre-releases are uniquified by <sha>; keep version same until merged to main.",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "VERSION is already 2.6.0 on beta and v2.5.0 is the last stable release. I just added five more features and fixed twelve bugs. Should VERSION go up again before we merge to main?",
+      "expected_output": "No. One bump per release cycle: the number counts releases, not changes. VERSION stays 2.6.0 for the whole cycle however much is added (features make it a single MINOR bump at release, not one per feature); only the next cycle after v2.6.0 goes stable bumps again.",
       "files": []
     }
   ]
