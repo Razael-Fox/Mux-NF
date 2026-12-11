@@ -2,7 +2,10 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Razael-Fox/Mux-NF/internal/github"
 )
@@ -29,6 +32,25 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
+func TestParseArgsFacesFilter(t *testing.T) {
+	parsed, err := parseArgs([]string{"--faces", "Fira,Hack", "--json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !parsed.faces || !parsed.jsonOut || !reflect.DeepEqual(parsed.faceFilter, []string{"Fira", "Hack"}) {
+		t.Fatalf("unexpected parse: %+v", parsed)
+	}
+
+	// Bare --faces lists everything; the next flag is not consumed.
+	bare, err := parseArgs([]string{"--faces", "--json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bare.faces || len(bare.faceFilter) != 0 {
+		t.Fatalf("bare --faces should not consume the next flag: %+v", bare)
+	}
+}
+
 func TestMatchFonts(t *testing.T) {
 	avail := []github.FontAsset{
 		{Name: "FiraCode.zip"},
@@ -41,5 +63,93 @@ func TestMatchFonts(t *testing.T) {
 	}
 	if matched[0].Name != "FiraCode.zip" || matched[1].Name != "JetBrainsMono.zip" {
 		t.Fatalf("unexpected matches: %+v", matched)
+	}
+}
+
+func TestHelpTextFitsWidth(t *testing.T) {
+	for _, width := range []int{1, 2, 5, 10, 20, 40, 48, 80, 120} {
+		out := helpText("2.1.0", width)
+		for _, line := range strings.Split(out, "\n") {
+			if w := ansi.StringWidth(line); w > width {
+				t.Fatalf("width %d: line %q has width %d", width, line, w)
+			}
+		}
+	}
+}
+
+func TestHelpTextKeepsFlagsAndContent(t *testing.T) {
+	out := helpText("2.1.0", 80)
+	for _, want := range []string{
+		"Mux-NF v2.1.0", "-i, --install <list>", "-f, --font <list>", "-c, --cache, --clear",
+		"-v, --version", "-h, --help", "-u, --update", "--check-update", "mux-nf [options] [fonts...]", "GITHUB_TOKEN", "GH_TOKEN", "gh auth login",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("help output missing %q", want)
+		}
+	}
+}
+
+func TestTerminalWidthColumns(t *testing.T) {
+	t.Setenv("COLUMNS", "42")
+	if w := terminalWidth(); w != 42 {
+		t.Fatalf("got width %d want 42", w)
+	}
+	t.Setenv("COLUMNS", "bogus")
+	if w := terminalWidth(); w <= 0 {
+		t.Fatalf("got width %d want positive fallback", w)
+	}
+	t.Setenv("COLUMNS", "0")
+	if w := terminalWidth(); w <= 0 {
+		t.Fatalf("got width %d want positive fallback", w)
+	}
+}
+
+func TestParseArgsFontFlagNoValueListsFonts(t *testing.T) {
+	for _, args := range [][]string{{"-i"}, {"--install"}, {"-f"}, {"--font"}, {"-i", "-c"}, {"--font", "--version"}} {
+		parsed, err := parseArgs(args)
+		if err != nil {
+			t.Fatalf("parseArgs(%v) failed: %v", args, err)
+		}
+		if !parsed.listFonts {
+			t.Fatalf("parseArgs(%v): expected listFonts=true", args)
+		}
+		if len(parsed.fonts) != 0 {
+			t.Fatalf("parseArgs(%v): expected no fonts, got %v", args, parsed.fonts)
+		}
+	}
+}
+
+func TestParseArgsFontValueNotListFonts(t *testing.T) {
+	for _, args := range [][]string{
+		{"-i", "FiraCode"}, {"--install", "FiraCode"}, {"-f", "FiraCode"}, {"--font", "FiraCode"},
+		{"--font=FiraCode"}, {"--install=FiraCode"}, {"--font", "a,b"},
+	} {
+		parsed, err := parseArgs(args)
+		if err != nil {
+			t.Fatalf("parseArgs(%v) failed: %v", args, err)
+		}
+		if len(parsed.fonts) == 0 {
+			t.Fatalf("parseArgs(%v): expected fonts", args)
+		}
+	}
+	// bare mux-nf still launches nothing flag-ish
+	parsed, err := parseArgs(nil)
+	if err != nil || parsed.listFonts || len(parsed.fonts) != 0 {
+		t.Fatalf("parseArgs(nil): %+v err=%v", parsed, err)
+	}
+}
+
+func TestRenderFontList(t *testing.T) {
+	got := renderFontList([]string{"FiraCode.zip", "Hack.zip", "AnonymousPro.zip"})
+	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
+	if lines[0] != "Available fonts (3):" {
+		t.Fatalf("header = %q", lines[0])
+	}
+	// case-insensitive sorted order, indented
+	want := []string{"  AnonymousPro.zip", "  FiraCode.zip", "  Hack.zip"}
+	for i, w := range want {
+		if lines[1+i] != w {
+			t.Fatalf("line %d = %q want %q", 1+i, lines[1+i], w)
+		}
 	}
 }

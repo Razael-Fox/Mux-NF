@@ -19,6 +19,7 @@ import (
 	"github.com/Razael-Fox/Mux-NF/internal/installer"
 	"github.com/Razael-Fox/Mux-NF/internal/logger"
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
+	"github.com/Razael-Fox/Mux-NF/internal/updater"
 )
 
 type screen int
@@ -33,7 +34,13 @@ const (
 	screenRestoreConfirm
 	screenClearing
 	screenLogs
+	screenUpdateConfirm
+	screenUpdating
+	screenProfileFlow
 )
+
+// profileFlowDoneMsg closes the backup/import flow and returns to the menu.
+type profileFlowDoneMsg struct{}
 
 type onlineStatusMsg struct {
 	online bool
@@ -60,6 +67,13 @@ type fontsFetchedMsg struct {
 
 type cacheClearedMsg struct {
 	err error
+}
+
+// backupDoneMsg reports the result of a background profile backup.
+type backupDoneMsg struct {
+	count  int
+	active string
+	err    error
 }
 
 type clearBannerMsg struct{}
@@ -89,10 +103,21 @@ type AppModel struct {
 	progress   progressModel
 	logViewer  logViewerModel
 	confirm    confirmModel
+	profile    profileFlowModel
 	fetchFonts []github.FontAsset
 
 	// pendingRestore holds cached fonts awaiting restore confirmation.
 	pendingRestore []github.FontAsset
+	// pendingActive is the backed-up active font to re-apply after restore;
+	// pendingVerifyHash enables its checksum check.
+	pendingActive     *config.ActiveFont
+	pendingVerifyHash bool
+
+	// pendingUpdate is the release awaiting confirmation in the update flow.
+	pendingUpdate  *updater.Result
+	updateStatus   string
+	updateHint     string
+	updateHintIcon string
 }
 
 // detectInitialTermSize resolves terminal dimensions from COLUMNS/COLUMN and HEIGHT/LINES
@@ -153,7 +178,9 @@ func NewApp(cfg platform.Config, version string) AppModel {
 }
 
 func (m AppModel) Init() tea.Cmd {
-	return tea.Batch(checkOnlineCmd(), scheduleOnlineTick())
+	// Check for updates on every startup; the request runs in the background
+	// so it never delays the UI.
+	return tea.Batch(checkOnlineCmd(), scheduleOnlineTick(), checkUpdateCmd(m.cfg, m.version, false))
 }
 
 func scheduleOnlineTick() tea.Cmd {
@@ -197,6 +224,25 @@ func clearCacheCmd(cacheDir, logFile string) tea.Cmd {
 	}
 }
 
+// backupProfileCmd saves the cached archive list plus, on Termux, the active
+// font identity. Hashing runs off the UI thread; verifyHash is preserved.
+func backupProfileCmd(cfg platform.Config, names []string, verify bool) tea.Cmd {
+	return func() tea.Msg {
+		profile := config.AppConfig{CachedFonts: names, VerifyHash: verify}
+		active := ""
+		if archive, face, hash, ok := installer.FindActiveFont(cfg, cfg.CacheDir, names); ok {
+			profile.ActiveFont = &config.ActiveFont{Archive: archive, Face: face, Hash: hash}
+			active = filepath.Base(face)
+		}
+		if err := config.Save(cfg.ConfigFile, profile); err != nil {
+			logger.Write(cfg.LogFile, fmt.Sprintf("Backup failed: %v", err))
+			return backupDoneMsg{err: err}
+		}
+		logger.Write(cfg.LogFile, fmt.Sprintf("Backed up profile with %d cached fonts (active font: %s).", len(names), active))
+		return backupDoneMsg{count: len(names), active: active}
+	}
+}
+
 func scheduleBannerClear() tea.Cmd {
 	return tea.Tick(3*time.Second, func(time.Time) tea.Msg {
 		return clearBannerMsg{}
@@ -223,6 +269,11 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.screen == screenLogs {
 			m.logViewer.setSize(m.width, m.height)
+		}
+		if m.screen == screenProfileFlow {
+			m.profile.setSize(m.width, m.height)
+			// A resize can start or stop the highlighted row's scroll.
+			return m, m.profile.ensureMarquee()
 		}
 		return m, nil
 
@@ -252,10 +303,62 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.errorBanner = ""
 		return m, nil
 
+	case backupDoneMsg:
+		if msg.err != nil {
+			m.errorBanner = "Backup failed."
+		} else if msg.active != "" {
+			m.statusBanner = fmt.Sprintf("Profile backed up (%d cached fonts, active: %s)!", msg.count, msg.active)
+		} else {
+			m.statusBanner = fmt.Sprintf("Profile backed up (%d cached fonts)!", msg.count)
+		}
+		return m, scheduleBannerClear()
+
+	case updateCheckMsg:
+		if msg.err != nil {
+			if msg.manual {
+				m.goHome()
+				m.errorBanner = "Update check failed: " + msg.err.Error()
+				return m, scheduleBannerClear()
+			}
+			return m, nil
+		}
+		if !msg.result.UpdateAvailable() {
+			if msg.manual {
+				m.goHome()
+				m.updateHintIcon = "✓"
+				m.updateHint = fmt.Sprintf("Already up to date (v%s)", m.version)
+				return m, nil
+			}
+			return m, nil
+		}
+		if msg.manual {
+			m.pendingUpdate = &msg.result
+			m.confirm = newConfirmModel(fmt.Sprintf("Update Mux-NF from v%s to %s?", m.version, msg.result.Latest), m.width)
+			m.navigateTo(screenUpdateConfirm)
+			return m, nil
+		}
+		m.updateHintIcon = "↑"
+		m.updateHint = fmt.Sprintf("%s available · Check for Updates", msg.result.Latest)
+		return m, nil
+
+	case updateDoneMsg:
+		if msg.err != nil {
+			m.errorBanner = "Update failed: " + msg.err.Error()
+		} else {
+			m.updateHintIcon = "✓"
+			m.updateHint = fmt.Sprintf("Updated to %s · restart to apply", msg.version)
+		}
+		m.goHome()
+		return m, nil
+
 	case backMsg:
 		// Dynamic back handling: return to the screen that opened the current
 		// one (e.g. font selection), not always the main menu.
 		m.goBack()
+		return m, nil
+
+	case profileFlowDoneMsg:
+		m.goHome()
 		return m, nil
 
 	case finishProcessingMsg:
@@ -317,6 +420,17 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd := m.startRestore()
 			return m, cmd
 		}
+		if m.screen == screenUpdateConfirm {
+			res := m.pendingUpdate
+			m.pendingUpdate = nil
+			if res == nil {
+				m.goBack()
+				return m, nil
+			}
+			m.updateStatus = fmt.Sprintf("Updating Mux-NF to %s...", res.Latest)
+			m.navigateTo(screenUpdating)
+			return m, tea.Batch(m.spinner.Tick, applyUpdateCmd(*res))
+		}
 		m.navigateTo(screenClearing)
 		return m, tea.Batch(m.spinner.Tick, clearCacheCmd(m.cfg.CacheDir, m.cfg.LogFile))
 
@@ -368,24 +482,28 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 
 		case ActionBackup:
-			cached, err := github.ListCached(m.cfg.CacheDir)
-			if err != nil {
-				logger.Write(m.cfg.LogFile, fmt.Sprintf("Backup failed: %v", err))
-				m.errorBanner = "Backup failed."
-				return m, scheduleBannerClear()
+			m.profile = newProfileFlow(flowBackup, m.cfg, m.version, m.width, m.height)
+			m.profile.loadFaces()
+			m.navigateTo(screenProfileFlow)
+			// Resolve the applied face in the background when the profile does
+			// not already record it.
+			if m.profile.activeFace == "" && len(m.profile.rows) > 0 {
+				archives := make([]string, 0, len(m.profile.rows))
+				seen := make(map[string]bool)
+				for _, row := range m.profile.rows {
+					if !seen[row.archive] {
+						archives = append(archives, row.archive)
+						seen[row.archive] = true
+					}
+				}
+				return m, detectActiveFaceCmd(m.cfg, archives)
 			}
-			names := make([]string, 0, len(cached))
-			for _, f := range cached {
-				names = append(names, f.Name)
-			}
-			if err := config.Save(m.cfg.ConfigFile, config.AppConfig{CachedFonts: names}); err != nil {
-				logger.Write(m.cfg.LogFile, fmt.Sprintf("Backup failed: %v", err))
-				m.errorBanner = "Backup failed."
-				return m, scheduleBannerClear()
-			}
-			logger.Write(m.cfg.LogFile, fmt.Sprintf("Backed up profile with %d cached fonts.", len(names)))
-			m.statusBanner = fmt.Sprintf("Profile backed up (%d cached fonts)!", len(names))
-			return m, scheduleBannerClear()
+			return m, nil
+
+		case ActionImport:
+			m.profile = newProfileFlow(flowImport, m.cfg, m.version, m.width, m.height)
+			m.navigateTo(screenProfileFlow)
+			return m, nil
 
 		case ActionRestore:
 			conf, err := config.Load(m.cfg.ConfigFile)
@@ -400,9 +518,19 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					DownloadURL: github.DirectDownloadBase + name,
 				})
 			}
+			// The active font only exists on Termux (single-file setup).
+			m.pendingActive = nil
+			m.pendingVerifyHash = conf.VerifyHash
+			if conf.ActiveFont != nil && m.cfg.Platform == platform.Termux {
+				m.pendingActive = conf.ActiveFont
+			}
 			// Restore Profile Menu: confirm before restoring (restore profile handler).
 			m.pendingRestore = toRestore
-			m.confirm = newConfirmModel(fmt.Sprintf("Restore %d cached font(s) from profile?", len(toRestore)), m.width)
+			message := fmt.Sprintf("Restore %d cached font(s) from profile?", len(toRestore))
+			if m.pendingActive != nil {
+				message += fmt.Sprintf("\nActive font: %s (will be re-applied)", filepath.Base(m.pendingActive.Face))
+			}
+			m.confirm = newConfirmModel(message, m.width)
 			m.navigateTo(screenRestoreConfirm)
 			return m, nil
 
@@ -410,6 +538,13 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.confirm = newConfirmModel("Are you sure you want to clear the font cache?", m.width)
 			m.navigateTo(screenClearConfirm)
 			return m, nil
+
+		case ActionUpdate:
+			m.updateHint = ""
+			m.updateHintIcon = ""
+			m.updateStatus = "Checking for updates..."
+			m.navigateTo(screenUpdating)
+			return m, tea.Batch(m.spinner.Tick, checkUpdateCmd(m.cfg, m.version, true))
 
 		case ActionExit:
 			return m, tea.Quit
@@ -422,6 +557,8 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.menu, cmd = m.menu.Update(msg)
 	case screenFetching, screenClearing:
 		m.spinner, cmd = m.spinner.Update(msg)
+	case screenUpdating:
+		m.spinner, cmd = m.spinner.Update(msg)
 	case screenInstallSelect, screenSwitchSelect:
 		m.fontList, cmd = m.fontList.Update(msg)
 	case screenProcessing:
@@ -430,6 +567,8 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.confirm, cmd = m.confirm.Update(msg)
 	case screenLogs:
 		m.logViewer, cmd = m.logViewer.Update(msg)
+	case screenProfileFlow:
+		m.profile, cmd = m.profile.Update(msg)
 	}
 	return m, cmd
 }
@@ -461,8 +600,22 @@ func (m AppModel) View() string {
 		b.WriteString(m.progress.View())
 	case screenClearConfirm, screenRestoreConfirm:
 		b.WriteString(m.confirm.View())
+	case screenUpdateConfirm:
+		b.WriteString(m.confirm.View())
+	case screenUpdating:
+		b.WriteString(m.updateView())
 	case screenLogs:
 		b.WriteString(m.logViewer.View())
+	case screenProfileFlow:
+		b.WriteString(m.profile.View())
+	}
+
+	// Footer notices stay out of the main content and only run on the menu,
+	// where there is room for them.
+	if m.screen == screenMenu {
+		// DEBUG update notification preview: comment out or delete this line to disable.
+		b.WriteString(debugUpdateNotice())
+		b.WriteString(m.updateFooterView())
 	}
 
 	content := b.String()
@@ -485,6 +638,15 @@ func (m *AppModel) startRestore() tea.Cmd {
 	m.progress = newProgressModel(m.cfg, m.pendingRestore, m.width, m.height)
 	m.progress.askInstallConfirm = false
 	m.progress.askFileChoice = false
+	m.progress.holdResult = true
+	if m.pendingActive != nil {
+		m.progress.active = &activeFontJob{
+			archive: m.pendingActive.Archive,
+			face:    m.pendingActive.Face,
+			hash:    m.pendingActive.Hash,
+			verify:  m.pendingVerifyHash,
+		}
+	}
 	m.navigateTo(screenProcessing)
 	return m.progress.start()
 }

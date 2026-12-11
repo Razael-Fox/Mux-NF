@@ -118,3 +118,40 @@ func TestActiveCachedZipsTermuxOnly(t *testing.T) {
 		t.Fatalf("non-Termux should mark nothing active, got %v", got)
 	}
 }
+
+func TestFindActiveFontReturnsArchiveFaceAndHash(t *testing.T) {
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "cache")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	termuxDir := filepath.Join(dir, ".termux")
+	if err := os.MkdirAll(termuxDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	fontBytes := []byte("active font bytes")
+	if err := os.WriteFile(filepath.Join(termuxDir, "font.ttf"), fontBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	createTestZip(t, filepath.Join(cache, "Meslo.zip"), map[string]string{"Meslo.ttf": "other"})
+	createTestZip(t, filepath.Join(cache, "FiraCode.zip"), map[string]string{
+		"FiraCodeNerdFont-Bold.ttf":    "bold",
+		"FiraCodeNerdFont-Regular.ttf": string(fontBytes),
+	})
+
+	cfg := platform.Config{Platform: platform.Termux, FontDest: filepath.Join(termuxDir, "font.ttf")}
+	archive, face, hash, ok := FindActiveFont(cfg, cache, []string{"Meslo.zip", "FiraCode.zip"})
+	if !ok || archive != "FiraCode.zip" || face != "FiraCodeNerdFont-Regular.ttf" {
+		t.Fatalf("unexpected identity: %s %s %s %v", archive, face, hash, ok)
+	}
+	if got, ok := EntryHash(filepath.Join(cache, "FiraCode.zip"), face); !ok || got != hash {
+		t.Fatalf("EntryHash mismatch: %q %v, want %q", got, ok, hash)
+	}
+
+	// Non-Termux has no single active font.
+	cfg.Platform = platform.Linux
+	if _, _, _, ok := FindActiveFont(cfg, cache, []string{"FiraCode.zip"}); ok {
+		t.Fatal("non-Termux must not find an active font")
+	}
+}

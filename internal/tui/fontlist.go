@@ -255,7 +255,7 @@ func (m fontListModel) View() string {
 		maxLineW = 24
 	}
 
-	b.WriteString("  " + StyleSubtitle.Render(ansi.Truncate(m.title, maxLineW, "…")) + "\n\n")
+	b.WriteString("  " + StyleTitle.Render(ansi.Truncate(m.title, maxLineW, "…")) + "\n\n")
 
 	// Search component is hidden by default; reveal with "/".
 	if m.searchActive {
@@ -318,15 +318,15 @@ func (m fontListModel) View() string {
 			cachedTag := ""
 			cachedW := 0
 			if font.IsCached {
-				cachedTag = StyleSuccess.Render(" (cached) ✓")
-				cachedW = 11
+				cachedTag = StyleSuccess.Render(" ✓")
+				cachedW = 2
 			}
 
 			// Termux: mark the archive matching the currently applied font.
 			activeTag := ""
 			activeW := 0
 			if m.active[font.Name] {
-				activeTag = StyleAccent.Render(" ★ active")
+				activeTag = StyleSuccess.Render(" ★ active")
 				activeW = 9
 			}
 

@@ -140,14 +140,26 @@ On Termux, build natively with cgo enabled (the default) instead of cross-compil
 
 ## Uninstall
 
-<details>
+Use the built-in uninstaller (no downloader, Go, git, or network needed):
 
-- Remove the binary: `rm ~/.mux-nf/bin/mux-nf` (remove `~/.mux-nf/bin` from `PATH` / your shell rc, e.g. `$PREFIX/etc/profile.d/mux-nf.sh` on Termux)
-- Optionally remove caches and config:
-  - Download cache: `~/.termux/fonts_cache` (Termux) or `~/.cache/mux-nf` (macOS/Linux)
-  - Logs & profile: `~/.mux-nf` (Termux) or `~/.config/mux-nf` (macOS/Linux)
+```sh
+# downloaded installer
+bash install.sh uninstall
 
-</details>
+# piped installer
+curl -fsSL https://mux-nf.razael-fox.my.id/install | bash -s -- uninstall
+```
+
+Add `--yes` (or `-y`) to skip the `y/N` confirmation: `bash install.sh uninstall --yes` / `curl -fsSL https://mux-nf.razael-fox.my.id/install | bash -s -- uninstall --yes`. It prints what will be removed first, and aborts safely (nothing removed, exit 0) if you decline or no tty is available without `--yes`. Honors `MUX_NF_INSTALL_DIR` (default `~/.mux-nf/bin`); `PREFIX` is honored on Termux.
+
+It removes:
+
+- the `mux-nf` binary (`mux-nf.exe` on Windows) and leftover `mux-nf*.download.*` temps in the install dir (removed only if empty; custom install dirs are not force-removed)
+- Mux-NF PATH registration lines in `~/.bashrc`, `~/.zshrc`, `~/.profile`, and Termux `$PREFIX/etc/profile.d/mux-nf.sh`
+- data dirs: `~/.mux-nf` (entirely: config, logs, cache, V1 TypeScript clone + node_modules, bin), `~/.config/mux-nf`, `~/.cache/mux-nf`, `~/.termux/fonts_cache`
+- a global V1 `mux-nf` npm package if present
+
+Installed Nerd Fonts are **not** removed. Restart your shell (or run `hash -r`) afterwards to clear cached PATH lookups.
 
 ## Usage
 
@@ -159,7 +171,9 @@ Run `mux-nf` without arguments to open the TUI menu:
 mux-nf
 ```
 
-Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Clear Cache**, and **Exit**.
+Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Import Backup**, **Clear Cache**, **Check for Updates**, and **Exit**.
+
+**Backup Profile** exports selected font faces (a specific `.ttf`/`.otf`, not a whole archive) as a portable zip in a folder you choose, so the backup survives clearing Termux app data. **Import Backup** applies faces from such a zip.
 
 ### Navigation
 
@@ -182,12 +196,39 @@ Font names are matched case-insensitively: exact name first, then `.zip` suffix,
 | `-i, --install <list>` | Install one or more fonts (comma-separated) |
 | `-f, --font <list>` | Alias for `--install` |
 | `-c, --cache`, `--clear` | Clear the font cache before proceeding |
+| `--faces [list]` | List cached faces with sizes, or filter the faces used by `--backup`/`--import` |
+| `--backup [--out DIR]` | Export selected faces to a backup zip (defaults to the last used folder) |
+| `--import FILE` | Apply faces from a backup zip |
+| `--json` | Machine-readable output for `--faces`, `--backup`, `--import` |
+| `--yes` | Skip prompts; required when stdin is not a terminal |
+| `-u, --update` | Update mux-nf to the latest GitHub release |
+| `--check-update` | Print whether a newer version is available and exit |
 | `-v, --version` | Print version and exit |
 | `-h, --help` | Display help and exit |
 
 Both `--install=<list>` and `--font=<list>` forms are accepted. Bare arguments are treated as font names.
 
-**Exit codes:** `0` success, `1` runtime failure, `2` invalid arguments.
+Backup examples:
+
+```sh
+mux-nf --faces
+mux-nf --backup --out /sdcard/Download/mux-nf-backup
+mux-nf --backup --faces FiraCodeNerdFont-Regular.ttf --out /sdcard/Download/mux-nf-backup --yes
+mux-nf --import /sdcard/Download/mux-nf-backup/mux-nf-backup-20261209-1245.zip --yes
+```
+
+**Exit codes:** `0` success, `1` runtime failure, `2` invalid arguments, `3` not found, `4` permission denied, `78` unreadable `config.json`.
+
+### Updating
+
+Mux-NF checks GitHub Releases in the background every time the TUI starts and shows a banner when a newer release exists; **Check for Updates** in the menu installs it after confirmation. The channel follows the installed build: a stable build tracks the latest stable release, while a pre-release build (`vX.Y.Z-beta.<sha>`) tracks the newest pre-release. From a script:
+
+```sh
+mux-nf --check-update   # report only
+mux-nf --update         # download and replace the running binary
+```
+
+The updater downloads the release artifact for your platform next to the executable, verifies its SHA-256 digest when GitHub provides one, and renames it into place atomically. Restart `mux-nf` afterwards. Self-update is not supported on Windows; reinstall with `install.sh` there.
 
 ### Termux: Choosing the Active Font File
 

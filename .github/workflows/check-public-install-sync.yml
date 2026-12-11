@@ -1,0 +1,16 @@
+name: Check public installer sync
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check-public-install-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify public/install.sh matches install.sh
+        run: cmp install.sh public/install.sh

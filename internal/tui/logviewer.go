@@ -67,20 +67,44 @@ func (m *logViewerModel) renderLines() {
 	wrapStyle := lipgloss.NewStyle().Width(m.viewport.Width)
 	formatted := make([]string, 0, len(m.lines))
 	for _, line := range m.lines {
-		lower := strings.ToLower(line)
-		var styled string
-		switch {
-		case strings.Contains(lower, "failed") || strings.Contains(lower, "error"):
-			styled = StyleError.Render(wrapStyle.Render(line))
-		case strings.Contains(lower, "successfully") || strings.Contains(lower, "backed up") || strings.Contains(lower, "cleared"):
-			styled = StyleSuccess.Render(wrapStyle.Render(line))
-		default:
-			styled = StyleText.Render(wrapStyle.Render(line))
+		for _, wrapped := range strings.Split(wrapStyle.Render(line), "\n") {
+			formatted = append(formatted, highlightLogKeywords(wrapped))
 		}
-		formatted = append(formatted, styled)
 	}
 	m.viewport.SetContent(strings.Join(formatted, "\n"))
 	m.viewport.GotoBottom()
+}
+
+// highlightLogKeywords colors only the outcome keyword, leaving the rest of
+// the line in plain text color.
+func highlightLogKeywords(line string) string {
+	kws := []struct {
+		word  string
+		style lipgloss.Style
+	}{
+		{"failed", StyleError}, {"error", StyleError},
+		{"successfully", StyleSuccess}, {"backed up", StyleSuccess}, {"cleared", StyleSuccess},
+	}
+	lower := strings.ToLower(line)
+	var b strings.Builder
+	for i := 0; i < len(line); {
+		best, bestWord := -1, ""
+		var bestStyle lipgloss.Style
+		for _, kw := range kws {
+			if j := strings.Index(lower[i:], kw.word); j >= 0 && (best < 0 || j < best) {
+				best, bestWord, bestStyle = j, kw.word, kw.style
+			}
+		}
+		if best < 0 {
+			b.WriteString(StyleText.Render(line[i:]))
+			break
+		}
+		b.WriteString(StyleText.Render(line[i : i+best]))
+		end := i + best
+		b.WriteString(bestStyle.Render(line[end : end+len(bestWord)]))
+		i = end + len(bestWord)
+	}
+	return b.String()
 }
 
 func (m logViewerModel) Update(msg tea.Msg) (logViewerModel, tea.Cmd) {

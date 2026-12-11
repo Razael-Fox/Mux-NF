@@ -20,11 +20,12 @@ Welcome to the Mux-NF project. You are an AI Coding Agent assisting with the dev
 - **Language**: Go 1.27+; cgo enabled on Termux for DNS.
 
 ### General Rules for AI Coding Agents
-1. **Go**: Write clean, modern Go. Follow idiomatic structure; keep TUI screens as Bubbletea models with `Init`/`Update`/`View`. No unnecessary abstractions.
+1. **Go**: Write clean, modern Go. Follow idiomatic structure; keep TUI screens as Bubbletea models with `Init`/`Update`/`View` (Elm-style value semantics). No unnecessary abstractions. Screen navigation and Esc/cancel handling are centralized in `internal/tui/navigation.go`.
 2. **Resource Constraints**: Always prioritize memory-safe operations. Stream file handling (`io.Reader`/`io.Writer`) to prevent Out-Of-Memory errors on mobile OS (Termux).
 3. **UI/UX Aesthetics**: Maintain the premium Tokyo Night theme and smooth terminal animations/progress bars.
-4. **No Unnecessary Dependencies**: Rely on the Go standard library whenever possible, honoring the existing stack. Do not add external dependencies.
-5. **Cross-Platform**: Ensure changes work across Termux (Android, cgo for DNS), macOS, and Linux, respecting their different font installation paths.
+4. **No Unnecessary Dependencies**: Rely on the Go standard library whenever possible, honoring the existing stack. Do not add external dependencies, shell out to external `unzip` binaries, or pull in heavy fetching libraries.
+5. **Cross-Platform**: Ensure changes work across Termux (Android, cgo for DNS), macOS, and Linux, respecting their different font installation paths and reload commands (`termux-reload-settings` on Termux vs `fc-cache -f` elsewhere).
+6. **Documentation**: When adding functionality or making architectural changes, proactively suggest updates to `README.md`.
 
 ## Versioning (VERSION file + releases)
 
@@ -49,3 +50,17 @@ Welcome to the Mux-NF project. You are an AI Coding Agent assisting with the dev
 
 - **Everything inside this repository must be in English**: source code, code comments, commit messages, Markdown documentation, and any other files. Do not use any other language inside the repository.
 - The only exception is **responses to the user during a work session**, which may use the user's language. This restriction applies to what is written into the repository, not to chat replies.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for Razael-Fox/Mux-NF. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.

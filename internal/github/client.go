@@ -134,7 +134,7 @@ func fetchAssetsFromAPI(ctx context.Context, cacheDir string) ([]FontAsset, erro
 	}
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "application/vnd.github.v3+json")
-	if token := authToken(); token != "" {
+	if token := AuthToken(); token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
@@ -262,7 +262,7 @@ func parseExpandedAssets(body []byte) []FontAsset {
 	return assets
 }
 
-// authToken resolves a GitHub token from the environment or the GitHub CLI.
+// AuthToken resolves a GitHub token from the environment or the GitHub CLI.
 //
 // Priority:
 //  1. GITHUB_TOKEN
@@ -271,7 +271,7 @@ func parseExpandedAssets(body []byte) []FontAsset {
 //
 // The CLI lookup is cached for the lifetime of the process so we never spawn
 // `gh` more than once per run.
-func authToken() string {
+func AuthToken() string {
 	for _, key := range []string{"GITHUB_TOKEN", "GH_TOKEN"} {
 		if token := strings.TrimSpace(os.Getenv(key)); token != "" {
 			return token

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -93,6 +94,44 @@ func ActiveCachedZips(cfg platform.Config, cacheDir string, cachedZipNames []str
 	return active
 }
 
+// FindActiveFont returns the cached archive name, the inner face entry and the
+// face's SHA-256 that are byte-identical to the currently applied Termux font.
+// Termux only; ok is false when nothing in the cache matches.
+func FindActiveFont(cfg platform.Config, cacheDir string, cachedZipNames []string) (archive, face, hash string, ok bool) {
+	if cfg.Platform != platform.Termux {
+		return "", "", "", false
+	}
+	sigs := activeSignatures(ActiveFontPaths(cfg))
+	if len(sigs) == 0 {
+		return "", "", "", false
+	}
+	for _, name := range cachedZipNames {
+		if name == "" {
+			continue
+		}
+		if entry, sum, matched := zipMatchingEntry(filepath.Join(cacheDir, name), sigs); matched {
+			return name, entry, sum, true
+		}
+	}
+	return "", "", "", false
+}
+
+// EntryHash returns the SHA-256 of a font entry inside zipPath. entry may be the
+// full zip path or the base file name.
+func EntryHash(zipPath, entry string) (string, bool) {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return "", false
+	}
+	defer zr.Close()
+	for _, f := range fontEntries(zr.File) {
+		if f.Name == entry || path.Base(f.Name) == entry {
+			return hashZipEntryStream(f)
+		}
+	}
+	return "", false
+}
+
 // activeSignatures reads each path once and returns non-empty signatures.
 func activeSignatures(paths []string) []fontSig {
 	sigs := make([]fontSig, 0, len(paths))
@@ -112,12 +151,18 @@ func activeSignatures(paths []string) []fontSig {
 }
 
 // zipMatchesAny returns true if any font inside the zip matches a signature.
-// Entries whose uncompressed size matches no signature are skipped WITHOUT
-// hashing; only size-equal candidates are streamed.
 func zipMatchesAny(zipPath string, sigs []fontSig) bool {
+	_, _, ok := zipMatchingEntry(zipPath, sigs)
+	return ok
+}
+
+// zipMatchingEntry returns the first font entry inside the zip matching a
+// signature, together with its hash. Entries whose uncompressed size matches no
+// signature are skipped WITHOUT hashing; only size-equal candidates are streamed.
+func zipMatchingEntry(zipPath string, sigs []fontSig) (entry, hash string, ok bool) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return false
+		return "", "", false
 	}
 	defer zr.Close()
 
@@ -137,10 +182,10 @@ func zipMatchesAny(zipPath string, sigs []fontSig) bool {
 			continue
 		}
 		if wantHash[sum] {
-			return true
+			return f.Name, sum, true
 		}
 	}
-	return false
+	return "", "", false
 }
 
 func signatureOfFile(path string) (fontSig, bool) {

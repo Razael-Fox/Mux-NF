@@ -18,16 +18,18 @@ var (
 	ColorError     = lipgloss.Color("#f7768e")
 	ColorText      = lipgloss.Color("#c0caf5")
 	ColorDim       = lipgloss.Color("#565f89")
+	// ColorBackground is the Tokyo Night base the fading edges blend into.
+	ColorBackground = lipgloss.Color("#1a1b26")
 )
 
 var (
 	StyleHeaderBox = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(ColorPrimary).
+			BorderForeground(ColorDim).
 			Padding(0, 1)
 
 	StyleTitle = lipgloss.NewStyle().
-			Foreground(ColorAccent).
+			Foreground(ColorText).
 			Bold(true)
 
 	StyleAccent = lipgloss.NewStyle().
@@ -35,8 +37,7 @@ var (
 			Bold(true)
 
 	StyleSubtitle = lipgloss.NewStyle().
-			Foreground(ColorWarning).
-			Bold(true)
+			Foreground(ColorDim)
 
 	StylePrimary = lipgloss.NewStyle().
 			Foreground(ColorPrimary).
@@ -81,6 +82,11 @@ var (
 			BorderForeground(ColorWarning).
 			Padding(0, 1)
 
+	StyleSuccessBox = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(ColorSuccess).
+			Padding(0, 1)
+
 	// StyleExtractBox is a dedicated container for the scrolling list of
 	// extracted font files, kept visually separate from the progress UI.
 	StyleExtractBox = lipgloss.NewStyle().
@@ -115,7 +121,7 @@ func RenderHeader(version, osIcon, displayUser, platformName string, onlineKnown
 		}
 	}
 
-	right := StylePrimary.Render(platformName) +
+	right := StyleText.Render(platformName) +
 		StyleDim.Render(" │ ") +
 		statusStr
 
@@ -146,8 +152,8 @@ func RenderHeader(version, osIcon, displayUser, platformName string, onlineKnown
 		}
 	}
 
-	left := lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(prefix+label) +
-		lipgloss.NewStyle().Foreground(ColorAccent).Render(verPart)
+	left := StyleText.Render(prefix+label) +
+		StyleDim.Render(verPart)
 
 	gap := innerWidth - lipgloss.Width(left) - rightW
 	if gap < 1 {
