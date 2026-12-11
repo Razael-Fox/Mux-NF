@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { SiteFooter, SiteHeader } from '@/components/site-chrome';
+import { PageShell } from '@/components/site-chrome';
+import { Code, CodeBlock } from '@/components/prose';
 import {
   GITHUB_RELEASES_URL,
   fetchReleases,
@@ -38,17 +39,14 @@ function renderInline(text: string): ReactNode[] {
           href={url}
           target="_blank"
           rel="noreferrer"
-          className="break-all text-tn-blue hover:underline"
+          className="break-all rounded-sm text-tn-blue outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
         >
           {linkText}
+          <span className="sr-only"> (opens in new tab)</span>
         </a>
       );
     } else if (code !== undefined) {
-      nodes.push(
-        <code key={m.index} className="font-mono text-tn-cyan">
-          {code}
-        </code>
-      );
+      nodes.push(<Code key={m.index}>{code}</Code>);
     } else if (bold !== undefined) {
       nodes.push(
         <strong key={m.index} className="font-semibold text-foreground">
@@ -96,12 +94,7 @@ function ReleaseBody({ body }: { body: string }) {
         code.push(lines[i]);
       }
       blocks.push(
-        <pre
-          key={`pre-${blocks.length}`}
-          className="overflow-x-auto overscroll-x-contain rounded-xl border border-white/10 bg-black/50 p-4 font-mono text-xs leading-relaxed text-tn-green sm:text-sm"
-        >
-          <code translate="no">{code.join('\n')}</code>
-        </pre>
+        <CodeBlock key={`pre-${blocks.length}`}>{code.join('\n')}</CodeBlock>
       );
       continue;
     }
@@ -119,7 +112,7 @@ function ReleaseBody({ body }: { body: string }) {
       blocks.push(
         <h3
           key={`h-${blocks.length}`}
-          className="text-base font-bold text-foreground sm:text-lg"
+          className="text-lg font-bold text-foreground"
         >
           {renderInline(line.slice(3))}
         </h3>
@@ -128,12 +121,12 @@ function ReleaseBody({ body }: { body: string }) {
     }
     if (line.startsWith('### ')) {
       blocks.push(
-        <h3
+        <h4
           key={`h-${blocks.length}`}
-          className="text-base font-bold text-foreground sm:text-lg"
+          className="text-base font-semibold text-foreground"
         >
           {renderInline(line.slice(4))}
-        </h3>
+        </h4>
       );
       continue;
     }
@@ -165,7 +158,7 @@ function ReleaseArticle({ release }: { release: Release }) {
         ) : null}
       </div>
       <p className="mt-2 font-mono text-xs text-tn-comment">
-        <code className="text-tn-cyan">{release.tag}</code>
+        <Code>{release.tag}</Code>
         {' · '}
         <time dateTime={release.publishedAt}>
           {Number.isNaN(date.getTime())
@@ -177,9 +170,9 @@ function ReleaseArticle({ release }: { release: Release }) {
           href={release.url}
           target="_blank"
           rel="noreferrer"
-          className="text-tn-blue hover:underline"
+          className="rounded-sm text-tn-blue outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
         >
-          View on GitHub
+          View on GitHub<span className="sr-only"> (opens in new tab)</span>
         </a>
       </p>
       <div className="text-sm leading-relaxed text-muted-foreground sm:text-base">
@@ -193,55 +186,46 @@ export default async function ChangelogPage() {
   const releases = await fetchReleases();
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-x-hidden bg-background font-sans text-foreground">
-      <SiteHeader />
+    <PageShell>
+      <p className="mb-3 font-mono text-xs tracking-widest text-tn-cyan uppercase">
+        Changelog
+      </p>
+      <h1 className="text-3xl font-extrabold tracking-tight text-balance sm:text-4xl lg:text-5xl">
+        Mux-NF releases
+      </h1>
+      <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground text-pretty sm:text-lg">
+        Every version published on{' '}
+        <a
+          href={GITHUB_RELEASES_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-sm text-tn-blue outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
+        >
+          GitHub<span className="sr-only"> (opens in new tab)</span>
+        </a>
+        , newest first, with the commits that went into each release.
+      </p>
 
-      <main
-        lang="en"
-        className="page-enter relative z-10 mx-auto w-full max-w-3xl flex-1 px-4 pt-24 pb-12 sm:px-6 sm:pt-32 sm:pb-16"
-      >
-        <p className="mb-3 font-mono text-xs tracking-widest text-tn-cyan uppercase">
-          Changelog
-        </p>
-        <h1 className="text-3xl font-extrabold tracking-tight text-balance sm:text-4xl lg:text-5xl">
-          Mux-NF releases
-        </h1>
-        <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground text-pretty sm:text-lg">
-          Every version published on{' '}
+      {releases.length ? (
+        <div className="mt-12 flex flex-col gap-12">
+          {releases.map((r) => (
+            <ReleaseArticle key={r.tag} release={r} />
+          ))}
+        </div>
+      ) : (
+        <p className="mt-12 text-sm leading-relaxed text-muted-foreground sm:text-base">
+          The release list could not be loaded right now. Read it on{' '}
           <a
             href={GITHUB_RELEASES_URL}
             target="_blank"
             rel="noreferrer"
-            className="text-tn-blue hover:underline"
+            className="rounded-sm text-tn-blue outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
           >
-            GitHub
-          </a>
-          , newest first, with the commits that went into each release.
+            GitHub Releases<span className="sr-only"> (opens in new tab)</span>
+          </a>{' '}
+          instead.
         </p>
-
-        {releases.length ? (
-          <div className="mt-12 flex flex-col gap-12">
-            {releases.map((r) => (
-              <ReleaseArticle key={r.tag} release={r} />
-            ))}
-          </div>
-        ) : (
-          <p className="mt-12 text-sm leading-relaxed text-muted-foreground sm:text-base">
-            The release list could not be loaded right now. Read it on{' '}
-            <a
-              href={GITHUB_RELEASES_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="text-tn-blue hover:underline"
-            >
-              GitHub Releases
-            </a>{' '}
-            instead.
-          </p>
-        )}
-      </main>
-
-      <SiteFooter lang="en" />
-    </div>
+      )}
+    </PageShell>
   );
 }

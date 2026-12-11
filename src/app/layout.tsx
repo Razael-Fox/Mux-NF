@@ -1,8 +1,6 @@
 import type { Metadata, Viewport } from 'next';
-import { headers } from 'next/headers';
 import { JetBrains_Mono, Sora } from 'next/font/google';
 import { GITHUB_AUTHOR_URL, GITHUB_URL, SITE_URL } from '@/lib/site';
-import { langFromCountry } from '@/lib/geo';
 import './globals.css';
 
 const sora = Sora({
@@ -129,19 +127,14 @@ const jsonLd = {
   ],
 };
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const h = await headers();
-  const lang = langFromCountry(
-    h.get('x-vercel-ip-country') ?? h.get('cf-ipcountry')
-  );
-
   return (
     <html
-      lang={lang}
+      lang="en"
       className={`${sora.variable} ${jetbrainsMono.variable} dark h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">

@@ -1,72 +1,62 @@
-'use client';
-
-import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { ShieldCheck, Bolt, Palette, Save } from 'reicon-react';
 import { buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { CopyButton } from '@/components/copy-button';
-import { CliDemoContainer } from '@/components/cli-demo-container';
+import { ShellCode } from '@/components/prose';
 import { SiteFooter, SiteHeader } from '@/components/site-chrome';
-import { dict, type Lang } from '@/lib/i18n';
+import { t } from '@/lib/i18n';
 import { INSTALL_CMD } from '@/lib/site';
 import { REAL_INSTALL } from '@/lib/transcripts';
 
-const FEATURE_META = [
-  { Icon: ShieldCheck, tone: 'text-tn-blue' },
-  { Icon: Bolt, tone: 'text-tn-yellow' },
-  { Icon: Palette, tone: 'text-tn-purple' },
-  { Icon: Save, tone: 'text-tn-green' },
+const features = [
+  {
+    Icon: ShieldCheck,
+    tone: 'text-tn-blue',
+    title: t.feat1,
+    desc: t.feat1Desc,
+  },
+  { Icon: Bolt, tone: 'text-tn-yellow', title: t.feat2, desc: t.feat2Desc },
+  {
+    Icon: Palette,
+    tone: 'text-tn-purple',
+    title: t.feat3,
+    desc: t.feat3Desc,
+  },
+  { Icon: Save, tone: 'text-tn-green', title: t.feat4, desc: t.feat4Desc },
 ];
 
-export function HomeClient({ initialLang }: { initialLang: Lang }) {
-  const [lang, setLang] = useState<Lang>(initialLang);
-  const t = dict[lang];
-
-  useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
-
-  const features = [
-    { title: t.feat1, desc: t.feat1Desc },
-    { title: t.feat2, desc: t.feat2Desc },
-    { title: t.feat3, desc: t.feat3Desc },
-    { title: t.feat4, desc: t.feat4Desc },
-  ];
-
+export function HomeClient() {
   return (
-    <div className="min-h-dvh bg-background text-foreground font-sans relative overflow-x-hidden">
+    <div className="relative min-h-dvh overflow-x-hidden bg-background font-sans text-foreground">
       {/* Skip link */}
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:top-2 focus:left-2 focus:bg-background focus:text-foreground focus:border focus:border-ring focus:rounded-md focus:p-2"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[100] focus:rounded-md focus:border focus:border-ring focus:bg-background focus:p-2 focus:text-foreground"
       >
         Skip to content
       </a>
 
-      {/* Navbar: flat at rest, becomes a floating glass pill once scrolled */}
-      <SiteHeader lang={lang} onLangChange={setLang} />
+      <SiteHeader />
 
       <main id="main" className="page-enter relative z-10">
         {/* Hero Section */}
         <section className="bg-tn-blue/[0.08]">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-24 pb-16 sm:pt-32 sm:pb-20 flex min-h-[70svh] flex-col items-center justify-center gap-6 sm:gap-8 text-center">
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl xl:text-7xl font-extrabold tracking-tight leading-[1.1] text-balance text-foreground">
+          <div className="mx-auto flex min-h-[70svh] max-w-4xl flex-col items-center justify-center gap-6 px-4 pt-24 pb-16 text-center sm:px-6 sm:pt-32 sm:pb-20 sm:gap-8">
+            <h1 className="text-4xl leading-[1.1] font-extrabold tracking-tight text-balance text-foreground sm:text-5xl lg:text-6xl xl:text-7xl">
               {t.heroTitleA} <br className="hidden sm:block" />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-tn-blue to-tn-purple">
-                {t.heroTitleB}
-              </span>
+              <span className="text-gradient">{t.heroTitleB}</span>
               {t.heroTitleC}
             </h1>
-            <p className="text-base sm:text-lg text-muted-foreground leading-relaxed text-pretty max-w-xl">
+            <p className="max-w-xl text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
               {t.heroSub}
             </p>
-            <div className="flex flex-col sm:flex-row flex-wrap gap-4 pt-2 justify-center">
+            <div className="flex flex-col flex-wrap justify-center gap-4 pt-2 sm:flex-row">
               <a
                 href="#installation"
                 className={buttonVariants({
                   className:
-                    'font-bold h-11 px-6 sm:px-8 shadow-[0_0_20px_rgba(122,162,247,0.3)]',
+                    'h-11 px-6 font-bold shadow-[0_0_20px_rgba(122,162,247,0.3)] sm:px-8',
                 })}
               >
                 {t.btnInstall}
@@ -75,7 +65,7 @@ export function HomeClient({ initialLang }: { initialLang: Lang }) {
                 href="#features"
                 className={buttonVariants({
                   variant: 'secondary',
-                  className: 'font-medium h-11 px-6',
+                  className: 'h-11 px-6 font-medium',
                 })}
               >
                 {t.btnFeat}
@@ -86,9 +76,13 @@ export function HomeClient({ initialLang }: { initialLang: Lang }) {
 
         {/* Screenshots Section */}
         <section className="bg-tn-purple/[0.08]">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
+          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
             <h2 className="sr-only">Screenshots</h2>
-            <CliDemoContainer>
+            <Card
+              role="group"
+              aria-label="Mux-NF terminal screenshots"
+              className="min-w-0 gap-4 overflow-hidden rounded-xl border border-border bg-card p-4 shadow-none sm:p-5"
+            >
               <div className="grid items-center gap-4 sm:grid-cols-2">
                 <Image
                   src="/assets/mainmenu-ss.png"
@@ -109,46 +103,44 @@ export function HomeClient({ initialLang }: { initialLang: Lang }) {
                   loading="lazy"
                 />
               </div>
-            </CliDemoContainer>
+            </Card>
           </div>
         </section>
 
         {/* Features Section */}
         <section id="features" className="scroll-mt-24 bg-tn-cyan/[0.08]">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-20 sm:py-24 lg:py-32">
-            <div className="text-center mb-12 sm:mb-16 space-y-3 sm:space-y-4">
-              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-balance text-foreground">
+          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-24 lg:py-32">
+            <div className="mb-12 space-y-3 text-center sm:mb-16 sm:space-y-4">
+              <h2 className="text-3xl font-bold text-balance text-foreground sm:text-4xl lg:text-5xl">
                 {t.featTitleA}
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-tn-purple to-tn-cyan">
-                  {t.featTitleB}
-                </span>
+                <span className="text-gradient">{t.featTitleB}</span>
               </h2>
-              <p className="text-muted-foreground max-w-2xl mx-auto text-base sm:text-lg text-pretty">
+              <p className="mx-auto max-w-2xl text-base text-pretty text-muted-foreground sm:text-lg">
                 {t.featSub}
               </p>
             </div>
 
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-              {features.map((f, i) => {
-                const { Icon, tone } = FEATURE_META[i];
+            <div className="grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4">
+              {features.map((f) => {
+                const { Icon } = f;
                 return (
                   <Card
                     key={f.title}
-                    className="p-6 sm:p-8 hover:bg-white/10 motion-safe:hover:-translate-y-1 sm:motion-safe:hover:-translate-y-2 transition-[transform,background-color] duration-300 group"
+                    className="group p-6 transition-[transform,background-color] duration-200 ease-out motion-safe:[@media(hover:hover)]:hover:-translate-y-1 hover:bg-white/10 sm:p-8 sm:motion-safe:[@media(hover:hover)]:hover:-translate-y-2"
                   >
                     <div
-                      className={`mb-4 sm:mb-6 motion-safe:group-hover:scale-110 transition-transform ${tone}`}
+                      className={`mb-4 transition-transform duration-200 ease-out motion-safe:group-hover:scale-110 sm:mb-6 ${f.tone}`}
                     >
                       <Icon
                         size={32}
                         aria-hidden="true"
-                        className="sm:w-10 sm:h-10"
+                        className="sm:h-10 sm:w-10"
                       />
                     </div>
-                    <h3 className="text-lg sm:text-xl font-bold mb-2 sm:mb-3 text-foreground">
+                    <h3 className="mb-2 text-lg font-bold text-foreground sm:mb-3 sm:text-xl">
                       {f.title}
                     </h3>
-                    <p className="text-sm sm:text-base text-muted-foreground leading-relaxed text-pretty">
+                    <p className="text-sm leading-relaxed text-pretty text-muted-foreground sm:text-base">
                       {f.desc}
                     </p>
                   </Card>
@@ -160,30 +152,30 @@ export function HomeClient({ initialLang }: { initialLang: Lang }) {
 
         {/* Installation Section */}
         <section id="installation" className="scroll-mt-24 bg-tn-green/[0.08]">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
-            <Card className="p-6 sm:p-8 lg:p-12 rounded-2xl sm:rounded-3xl shadow-2xl relative overflow-hidden">
+          <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-12">
+            <Card className="relative overflow-hidden rounded-2xl p-6 shadow-2xl sm:rounded-3xl sm:p-8 lg:p-12">
               <div className="text-center">
-                <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold mb-4 sm:mb-6 text-balance text-foreground">
+                <h2 className="mb-4 text-2xl font-bold text-balance text-foreground sm:mb-6 sm:text-3xl lg:text-4xl">
                   {t.instTitleA}
                   <span className="text-tn-cyan">{t.instTitleB}</span>
                 </h2>
-                <p className="text-sm sm:text-base text-muted-foreground mb-8 sm:mb-10 lg:text-lg text-pretty">
+                <p className="mb-8 text-sm text-pretty text-muted-foreground sm:mb-10 sm:text-base lg:text-lg">
                   {t.instSub}
                 </p>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-center justify-between bg-black/50 border border-white/10 rounded-xl p-3 sm:p-4 max-w-2xl mx-auto font-mono text-xs sm:text-sm shadow-inner group">
+              <div className="group mx-auto flex max-w-2xl flex-col items-center justify-between rounded-xl border border-white/10 bg-black/50 p-3 font-mono text-xs shadow-inner sm:flex-row sm:p-4 sm:text-sm">
                 <code
                   translate="no"
-                  className="text-tn-green break-all sm:break-normal text-left flex-1 mb-3 sm:mb-0 w-full"
+                  className="mb-3 w-full flex-1 text-left break-all text-foreground sm:mb-0 sm:break-normal"
                 >
                   <span
                     aria-hidden="true"
-                    className="text-tn-comment select-none mr-2 sm:mr-3"
+                    className="mr-2 text-tn-comment select-none sm:mr-3"
                   >
                     $
                   </span>
-                  {INSTALL_CMD}
+                  <ShellCode code={INSTALL_CMD} />
                 </code>
                 <CopyButton
                   command={INSTALL_CMD}
@@ -193,15 +185,15 @@ export function HomeClient({ initialLang }: { initialLang: Lang }) {
                   failedShortLabel={t.copyFailedShort}
                 />
               </div>
-              <figure className="max-w-2xl mx-auto mt-5">
+              <figure className="mx-auto mt-5 max-w-2xl">
                 <figcaption className="sr-only">
                   Real captured output of mux-nf --install FiraCode
                 </figcaption>
-                <pre className="overflow-x-auto overscroll-x-contain rounded-xl border border-white/10 bg-black/50 p-3 sm:p-4 text-xs text-tn-green leading-relaxed">
+                <pre className="overflow-x-auto overscroll-x-contain rounded-xl border border-white/10 bg-black/50 p-3 text-xs leading-relaxed text-foreground sm:p-4">
                   {REAL_INSTALL}
                 </pre>
               </figure>
-              <p className="text-center text-xs sm:text-sm text-tn-comment mt-5 sm:mt-6 font-medium">
+              <p className="mt-5 text-center text-xs font-medium text-tn-comment sm:mt-6 sm:text-sm">
                 {t.instNote}
               </p>
             </Card>
@@ -209,7 +201,7 @@ export function HomeClient({ initialLang }: { initialLang: Lang }) {
         </section>
       </main>
 
-      <SiteFooter lang={lang} />
+      <SiteFooter />
     </div>
   );
 }
