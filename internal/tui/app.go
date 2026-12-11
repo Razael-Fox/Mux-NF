@@ -569,7 +569,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.fontList, cmd = m.fontList.Update(msg)
 	case screenProcessing:
 		m.progress, cmd = m.progress.Update(msg)
-	case screenClearConfirm, screenRestoreConfirm:
+	case screenClearConfirm, screenRestoreConfirm, screenUpdateConfirm:
 		m.confirm, cmd = m.confirm.Update(msg)
 	case screenLogs:
 		m.logViewer, cmd = m.logViewer.Update(msg)

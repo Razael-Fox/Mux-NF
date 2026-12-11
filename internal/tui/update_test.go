@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
 	"github.com/Razael-Fox/Mux-NF/internal/updater"
 )
@@ -95,6 +97,41 @@ func TestUpdateDoneReportsResult(t *testing.T) {
 	app = m.(AppModel)
 	if !strings.Contains(app.errorBanner, "Update failed") {
 		t.Fatalf("expected an update error banner, got %q", app.errorBanner)
+	}
+}
+
+// Regression: screenUpdateConfirm must forward keys to the confirm model;
+// without it arrow/Esc/Enter were dead and the dialog hung.
+func TestUpdateConfirmForwardsKeys(t *testing.T) {
+	app := NewApp(platform.Config{Platform: platform.Linux}, "2.2.0")
+	m, _ := app.Update(updateCheckMsg{manual: true, result: updater.Result{Current: "2.2.0", Latest: "v2.3.0"}})
+	app = m.(AppModel)
+	if app.screen != screenUpdateConfirm {
+		t.Fatalf("expected confirmation screen, got %v", app.screen)
+	}
+
+	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyRight})
+	app = m.(AppModel)
+	if !app.confirm.yes {
+		t.Fatal("arrow key did not toggle the confirm choice")
+	}
+
+	m, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	app = m.(AppModel)
+	if cmd == nil {
+		t.Fatal("Esc on update confirmation produced no command")
+	}
+	if _, ok := cmd().(confirmResultMsg); !ok {
+		t.Fatalf("Esc should emit confirmResultMsg, got %T", cmd())
+	}
+	if app.screen != screenUpdateConfirm {
+		t.Fatalf("Esc should stay until confirmResultMsg is handled, got %v", app.screen)
+	}
+
+	m, _ = app.Update(confirmResultMsg{confirmed: false})
+	app = m.(AppModel)
+	if app.screen != screenMenu {
+		t.Fatalf("declining update should return to menu, got %v", app.screen)
 	}
 }
 
