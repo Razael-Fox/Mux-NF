@@ -25,11 +25,11 @@ var (
 var (
 	StyleHeaderBox = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(ColorPrimary).
+			BorderForeground(ColorDim).
 			Padding(0, 1)
 
 	StyleTitle = lipgloss.NewStyle().
-			Foreground(ColorAccent).
+			Foreground(ColorText).
 			Bold(true)
 
 	StyleAccent = lipgloss.NewStyle().
@@ -37,8 +37,7 @@ var (
 			Bold(true)
 
 	StyleSubtitle = lipgloss.NewStyle().
-			Foreground(ColorWarning).
-			Bold(true)
+			Foreground(ColorDim)
 
 	StylePrimary = lipgloss.NewStyle().
 			Foreground(ColorPrimary).
@@ -122,7 +121,7 @@ func RenderHeader(version, osIcon, displayUser, platformName string, onlineKnown
 		}
 	}
 
-	right := StylePrimary.Render(platformName) +
+	right := StyleText.Render(platformName) +
 		StyleDim.Render(" │ ") +
 		statusStr
 
@@ -153,8 +152,8 @@ func RenderHeader(version, osIcon, displayUser, platformName string, onlineKnown
 		}
 	}
 
-	left := lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(prefix+label) +
-		lipgloss.NewStyle().Foreground(ColorAccent).Render(verPart)
+	left := StyleText.Render(prefix+label) +
+		StyleDim.Render(verPart)
 
 	gap := innerWidth - lipgloss.Width(left) - rightW
 	if gap < 1 {

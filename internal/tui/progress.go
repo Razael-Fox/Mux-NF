@@ -277,7 +277,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 				index:    i,
 				state:    itemActive,
 				status:   "Using cached archive...",
-				progress: 1.0,
+				progress: 0.9,
 			}
 		}
 
@@ -306,7 +306,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 				index:     i,
 				state:     itemActive,
 				status:    "Preparing font files...",
-				progress:  1.0,
+				progress:  0.9,
 				fontFiles: names,
 			}
 		}
@@ -319,7 +319,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 				index:    i,
 				state:    itemActive,
 				status:   "Ready to install.",
-				progress: 1.0,
+				progress: 0.9,
 				decision: &decisionRequest{asset: font.Name},
 			}
 
@@ -353,7 +353,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 				index:    i,
 				state:    itemActive,
 				status:   "Waiting for font file selection...",
-				progress: 1.0,
+				progress: 0.9,
 				choice: &choiceRequest{
 					asset:       font.Name,
 					files:       files,
@@ -373,7 +373,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 			index:    i,
 			state:    itemActive,
 			status:   status,
-			progress: 1.0,
+			progress: 0.9,
 		}
 
 		err := installer.InstallSelected(zipPath, entry, cfg, func(name string) {
@@ -381,7 +381,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 				index:     i,
 				state:     itemActive,
 				status:    "Extracted " + name,
-				progress:  1.0,
+				progress:  0.9,
 				extracted: name,
 			}
 		})
@@ -428,7 +428,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 // hash mismatch skips it instead of installing corrupt bytes. It reports the
 // final status line and its kind.
 func applyActiveFont(ctx context.Context, cfg platform.Config, job *activeFontJob, index int, ch chan<- processEvent) (string, statusKind) {
-	ch <- processEvent{index: index, state: itemActive, status: "Re-applying active font...", progress: 1.0}
+	ch <- processEvent{index: index, state: itemActive, status: "Re-applying active font...", progress: 0.9}
 
 	zipPath := filepath.Join(cfg.CacheDir, job.archive)
 	if _, err := os.Stat(zipPath); os.IsNotExist(err) {
@@ -779,8 +779,14 @@ func (m progressModel) extractWindow() int {
 	case m.termHeight >= 26:
 		limit = 4
 	}
-	if len(m.panel) < limit {
-		return len(m.panel)
+	// Once finished, only the files actually extracted stay listed; pending
+	// faces the user did not pick are not shown as unfinished work.
+	count := len(m.panel)
+	if m.finished {
+		count = m.doneCount()
+	}
+	if count < limit {
+		return count
 	}
 	return limit
 }
@@ -1091,14 +1097,28 @@ func (m progressModel) progressView() string {
 // extracted, · while pending) and the window follows the newest extracted file,
 // so longer archives visibly scroll from bottom to top.
 func (m progressModel) renderExtractedBox(lines, maxLineW int) string {
-	total := len(m.panel)
-	done := m.doneCount()
+	entries := m.panel
+	if m.finished {
+		entries = make([]panelEntry, 0, len(m.panel))
+		for _, e := range m.panel {
+			if e.Done {
+				entries = append(entries, e)
+			}
+		}
+	}
+	total := len(entries)
+	done := 0
+	for _, e := range entries {
+		if e.Done {
+			done++
+		}
+	}
 
 	start := 0
 	if total > lines {
 		anchor := 0
-		for i := range m.panel {
-			if m.panel[i].Done {
+		for i := range entries {
+			if entries[i].Done {
 				anchor = i
 			}
 		}
@@ -1117,8 +1137,8 @@ func (m progressModel) renderExtractedBox(lines, maxLineW int) string {
 
 	titleText := fmt.Sprintf("Extracted Font Files (%d)", done)
 	titleStyle := StyleSuccess
-	if done < total {
-		titleText = fmt.Sprintf("Font Files · %d/%d extracted", done, total)
+	if !m.finished && done < len(m.panel) {
+		titleText = fmt.Sprintf("Font Files · %d/%d extracted", done, len(m.panel))
 		titleStyle = StyleAccent
 	}
 	title := titleStyle.Render(titleText)
@@ -1129,7 +1149,7 @@ func (m progressModel) renderExtractedBox(lines, maxLineW int) string {
 	}
 
 	body := make([]string, 0, end-start)
-	for _, entry := range m.panel[start:end] {
+	for _, entry := range entries[start:end] {
 		if entry.Done {
 			body = append(body, StyleSuccess.Render("✓ ")+StyleText.Render(ansi.Truncate(entry.Name, nameWidth, "…")))
 		} else {
@@ -1247,7 +1267,7 @@ func (m progressModel) decisionView() string {
 
 	b.WriteString(fmt.Sprintf("  %s\n\n", StyleTitle.Render("Install Font?")))
 	b.WriteString(fmt.Sprintf("  %s  %s\n\n",
-		StyleDim.Render("Font :"),
+		StyleDim.Render("Font   :"),
 		StyleText.Render(ansi.Truncate(m.decisionAsset, maxLineW-10, "…")),
 	))
 	b.WriteString("  " + StyleText.Render("The font has finished downloading. Would you like to install it now or later?") + "\n\n")

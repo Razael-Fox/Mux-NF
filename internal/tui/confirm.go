@@ -53,7 +53,7 @@ func (m confirmModel) View() string {
 	if w < 24 {
 		w = 24
 	}
-	msgRendered := lipgloss.NewStyle().Width(w).Render(StyleWarning.Render(m.message))
+	msgRendered := lipgloss.NewStyle().Width(w).Render(StyleText.Render(m.message))
 	for _, line := range strings.Split(msgRendered, "\n") {
 		b.WriteString("  " + line + "\n")
 	}
