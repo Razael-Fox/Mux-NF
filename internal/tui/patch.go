@@ -19,6 +19,7 @@ import (
 type patchPreflightMsg struct {
 	RunID  int
 	Script string
+	Fonts  []string
 	Err    error
 }
 
@@ -165,10 +166,15 @@ func (m patchModel) Update(msg tea.Msg) (patchModel, tea.Cmd) {
 			m.status = m.errText
 			return m, nil
 		}
-		// Passing preflight: set script and running, then start the per-font command.
+		// Passing preflight: set script, fonts, and running, then start the per-font command.
 		m.script = msg.Script
+		m.fonts = msg.Fonts
 		m.running = true
-		m.status = fmt.Sprintf("Patching %s...", filepath.Base(m.fonts[m.current]))
+		if len(m.fonts) > 0 {
+			m.status = fmt.Sprintf("Patching %s...", filepath.Base(m.fonts[m.current]))
+		} else {
+			m.status = "Patching..."
+		}
 		m.errText = ""
 		return m, m.patchOneCmd(m.current)
 
@@ -228,11 +234,19 @@ func (m patchModel) Update(msg tea.Msg) (patchModel, tea.Cmd) {
 // installPatched, then returns a patchFontDoneMsg.
 func (m *patchModel) patchOneCmd(index int) tea.Cmd {
 	return func() tea.Msg {
+		// Snapshot run-scoped values into locals to avoid reading live model fields
+		// at execution time.
+		runID := m.runID
+		ctx := m.ctx
+		script := m.script
+		fontPath := m.fonts[index]
+		outDir := m.outDir
+
 		// Run the font-patcher script.
-		produced, patchErr := patcher.Patch(m.ctx, m.script, m.fonts[index], m.outDir)
+		produced, patchErr := patcher.Patch(ctx, script, fontPath, outDir)
 		if patchErr != nil {
 			return patchFontDoneMsg{
-				RunID:    m.runID,
+				RunID:    runID,
 				Index:    index,
 				Produced: "",
 				Err:      patchErr,
@@ -243,7 +257,7 @@ func (m *patchModel) patchOneCmd(index int) tea.Cmd {
 		installErr := installPatched(produced, m.cfg)
 		if installErr != nil {
 			return patchFontDoneMsg{
-				RunID:    m.runID,
+				RunID:    runID,
 				Index:    index,
 				Produced: produced,
 				Err:      installErr,
@@ -251,7 +265,7 @@ func (m *patchModel) patchOneCmd(index int) tea.Cmd {
 		}
 
 		return patchFontDoneMsg{
-			RunID:    m.runID,
+			RunID:    runID,
 			Index:    index,
 			Produced: produced,
 			Err:      nil,
@@ -356,16 +370,26 @@ func (m *patchModel) start() tea.Cmd {
 	}
 
 	return func() tea.Msg {
+		// Snapshot runID as a local to avoid stale in-flight commands emitting
+		// messages tagged with the new runID after a restart.
+		runID := m.runID
+
 		script, findErr := patcher.FindScript()
 		if findErr != nil {
-			return patchPreflightMsg{RunID: m.runID, Script: "", Err: findErr}
+			return patchPreflightMsg{RunID: runID, Script: "", Err: findErr}
 		}
 
 		checkErr := patcher.CheckFontforge()
 		if checkErr != nil {
-			return patchPreflightMsg{RunID: m.runID, Script: script, Err: checkErr}
+			return patchPreflightMsg{RunID: runID, Script: script, Err: checkErr}
 		}
 
-		return patchPreflightMsg{RunID: m.runID, Script: script, Err: nil}
+		// Resolve source fonts.
+		fonts, resolveErr := resolveSourceFonts(m.cfg)
+		if resolveErr != nil {
+			return patchPreflightMsg{RunID: runID, Script: script, Err: resolveErr}
+		}
+
+		return patchPreflightMsg{RunID: runID, Script: script, Fonts: fonts, Err: nil}
 	}
 }

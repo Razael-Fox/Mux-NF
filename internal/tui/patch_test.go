@@ -314,7 +314,7 @@ func TestPatchModelUpdatePreflightSuccess(t *testing.T) {
 	m.script = "test-script.pscrt"
 
 	// Simulate receiving a patchPreflightMsg with matching runID and no error
-	preflightMsg := patchPreflightMsg{RunID: 1, Script: "test-script.pscrt", Err: nil}
+	preflightMsg := patchPreflightMsg{RunID: 1, Script: "test-script.pscrt", Fonts: []string{"/some/font.ttf"}, Err: nil}
 	m, cmd := m.Update(preflightMsg)
 
 	if m.running != true {
@@ -501,7 +501,7 @@ func TestPatchModelUpdateStaleRunIDIgnored(t *testing.T) {
 }
 
 // TestPatchModelUpdateEscCancelling tests that Esc sets cancelling and stops
-// the model.
+// the model, and that the cancel func is actually invoked.
 func TestPatchModelUpdateEscCancelling(t *testing.T) {
 	cfg := platform.Config{Platform: platform.Linux}
 	m := newPatchModel(cfg, 80, 24)
@@ -512,6 +512,10 @@ func TestPatchModelUpdateEscCancelling(t *testing.T) {
 	m.script = "test-script.pscrt"
 	m.running = true
 
+	// Set up a real spy for the cancel func so we can verify it is invoked.
+	called := false
+	m.cancel = func() { called = true }
+
 	// Simulate Esc press
 	escMsg := tea.KeyMsg{Type: tea.KeyEsc}
 	m, _ = m.Update(escMsg)
@@ -521,6 +525,9 @@ func TestPatchModelUpdateEscCancelling(t *testing.T) {
 	}
 	if m.running != false {
 		t.Fatalf("expected running=false after Esc/stop, got %v", m.running)
+	}
+	if !called {
+		t.Fatal("expected cancel func to be called after Esc")
 	}
 }
 
@@ -536,7 +543,7 @@ func TestPatchModelCleanupAfterDone(t *testing.T) {
 	m.fonts = []string{"/some/font.ttf"}
 	m.current = 0
 	m.script = "test-script.pscrt"
-	m.outDir = dir // outDir survives until cleanup is called
+	dir = m.outDir // capture dir before Update
 
 	// Simulate a successful patchFontDoneMsg for the last font
 	doneMsg := patchFontDoneMsg{RunID: 1, Index: 0, Produced: filepath.Join(dir, "output.ttf"), Err: nil}
@@ -550,8 +557,8 @@ func TestPatchModelCleanupAfterDone(t *testing.T) {
 		t.Fatalf("expected outDir to be empty after done+cleanup, got %q", m.outDir)
 	}
 	// Assert os.Stat returns not-exist error after cleanup on done.
-	if _, err := os.Stat(m.outDir); !os.IsNotExist(err) {
-		t.Fatalf("expected os.Stat(outDir) to return not-exist error after done+cleanup, got %v", err)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("expected os.Stat(dir) to return not-exist error after done+cleanup, got %v", err)
 	}
 }
 
@@ -567,7 +574,7 @@ func TestPatchModelCleanupAfterFailure(t *testing.T) {
 	m.fonts = []string{"/some/font.ttf"}
 	m.current = 0
 	m.script = "test-script.pscrt"
-	m.outDir = dir // outDir survives until cleanup is called
+	dir = m.outDir // capture dir before Update
 
 	// Simulate a patch error
 	doneMsg := patchFontDoneMsg{RunID: 1, Index: 0, Produced: "", Err: fmt.Errorf("patch failed: something went wrong")}
@@ -581,8 +588,8 @@ func TestPatchModelCleanupAfterFailure(t *testing.T) {
 		t.Fatalf("expected outDir to be empty after failure+cleanup, got %q", m.outDir)
 	}
 	// Assert os.Stat returns not-exist error after cleanup on failure.
-	if _, err := os.Stat(m.outDir); !os.IsNotExist(err) {
-		t.Fatalf("expected os.Stat(outDir) to return not-exist error after failure+cleanup, got %v", err)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("expected os.Stat(dir) to return not-exist error after failure+cleanup, got %v", err)
 	}
 }
 
