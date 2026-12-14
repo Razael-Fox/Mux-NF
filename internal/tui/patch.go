@@ -165,7 +165,8 @@ func (m patchModel) Update(msg tea.Msg) (patchModel, tea.Cmd) {
 			m.status = m.errText
 			return m, nil
 		}
-		// Passing preflight: set running and start the per-font command.
+		// Passing preflight: set script and running, then start the per-font command.
+		m.script = msg.Script
 		m.running = true
 		m.status = fmt.Sprintf("Patching %s...", filepath.Base(m.fonts[m.current]))
 		m.errText = ""
@@ -174,6 +175,14 @@ func (m patchModel) Update(msg tea.Msg) (patchModel, tea.Cmd) {
 	case patchFontDoneMsg:
 		// Ignore stale messages with a mismatched runID.
 		if msg.RunID != m.runID {
+			return m, nil
+		}
+		// If cancellation was requested (via Esc), treat this message as cancelled.
+		if m.cancelling {
+			m.cleanup()
+			m.done = true
+			m.failed = false
+			m.status = "Cancelled."
 			return m, nil
 		}
 		if msg.Err != nil {
@@ -188,10 +197,9 @@ func (m patchModel) Update(msg tea.Msg) (patchModel, tea.Cmd) {
 		// Success: one more font patched.
 		m.completed++
 		if m.current+1 < len(m.fonts) {
-			// Continue with the next font.
+			// Continue with the next font — keep running=true so Esc is still handled.
 			m.current++
-			m.running = false
-			m.status = ""
+			m.status = fmt.Sprintf("Patching %s...", filepath.Base(m.fonts[m.current]))
 			m.errText = ""
 			return m, m.patchOneCmd(m.current)
 		}
@@ -207,6 +215,7 @@ func (m patchModel) Update(msg tea.Msg) (patchModel, tea.Cmd) {
 			m.cancelling = true
 			m.stop()
 			m.running = false
+			m.status = "Cancelling..."
 			// outDir is not removed here; cleanup happens when the in-flight
 			// command's message arrives (after the child exits).
 		}

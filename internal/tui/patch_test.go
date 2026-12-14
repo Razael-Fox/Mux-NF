@@ -163,6 +163,26 @@ func TestResolveSourceFontsLinuxEmptyDir(t *testing.T) {
 	}
 }
 
+// TestResolveSourceFontsLinuxNonexistentDir tests that resolveSourceFonts returns
+// an error when the FontDest directory does not exist on Linux/macOS.
+func TestResolveSourceFontsLinuxNonexistentDir(t *testing.T) {
+	dir := t.TempDir()
+	fontDest := filepath.Join(dir, "Fonts")
+
+	cfg := platform.Config{
+		Platform: platform.Linux,
+		FontDest: fontDest,
+	}
+
+	_, err := resolveSourceFonts(cfg)
+	if err == nil {
+		t.Fatal("expected error when font directory is nonexistent")
+	}
+	if !strings.Contains(err.Error(), "No font files found in") {
+		t.Fatalf("expected 'No font files found in' error, got: %v", err)
+	}
+}
+
 // TestResolveSourceFontsUnsupportedPlatform tests that resolveSourceFonts returns
 // an error for unsupported platforms.
 func TestResolveSourceFontsUnsupportedPlatform(t *testing.T) {
@@ -216,6 +236,9 @@ func TestInstallPatchedMissingSourceError(t *testing.T) {
 	err := installPatched(fontPath, cfg)
 	if err == nil {
 		t.Fatal("expected error for missing font file")
+	}
+	if !strings.Contains(err.Error(), "failed to open font file") {
+		t.Fatalf("expected error containing 'failed to open font file', got: %v", err)
 	}
 }
 
@@ -279,7 +302,7 @@ func TestPatchModelUpdatePreflightSuccess(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(dir, 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "font-patcher"), []byte("#!/bin/sh\necho done\n"), 0o755)
-	_ = os.Setenv("MUX_NF_PATCH_DIR", dir)
+	t.Setenv("MUX_NF_PATCH_DIR", dir)
 	cfg := platform.Config{Platform: platform.Linux, TmpDir: dir}
 	m := newPatchModel(cfg, 80, 24)
 
@@ -317,7 +340,7 @@ func TestPatchModelUpdatePreflightError(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(dir, 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "font-patcher"), []byte("#!/bin/sh\necho done\n"), 0o755)
-	_ = os.Setenv("MUX_NF_PATCH_DIR", dir)
+	t.Setenv("MUX_NF_PATCH_DIR", dir)
 	cfg := platform.Config{Platform: platform.Linux, TmpDir: dir}
 	m := newPatchModel(cfg, 80, 24)
 
@@ -488,6 +511,104 @@ func TestPatchModelUpdateEscCancelling(t *testing.T) {
 	}
 	if m.running != false {
 		t.Fatalf("expected running=false after Esc/stop, got %v", m.running)
+	}
+}
+
+// TestPatchModelCleanupAfterDone tests that cleanup removes outDir after the
+// model is done (all fonts patched successfully).
+func TestPatchModelCleanupAfterDone(t *testing.T) {
+	dir := t.TempDir()
+	cfg := platform.Config{Platform: platform.Linux, TmpDir: dir}
+	m := newPatchModel(cfg, 80, 24)
+
+	// Set up the model with an output directory manually (mimicking start()).
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+	m.outDir = dir // outDir survives until cleanup is called
+
+	// Simulate a successful patchFontDoneMsg for the last font
+	doneMsg := patchFontDoneMsg{RunID: 1, Index: 0, Produced: filepath.Join(dir, "output.ttf"), Err: nil}
+	m, _ = m.Update(doneMsg)
+
+	if m.done != true {
+		t.Fatalf("expected done=true, got %v", m.done)
+	}
+	// After done, cleanup should have run and outDir should be empty
+	if m.outDir != "" {
+		t.Fatalf("expected outDir to be empty after done+cleanup, got %q", m.outDir)
+	}
+}
+
+// TestPatchModelCleanupAfterFailure tests that cleanup removes outDir after a
+// patch error.
+func TestPatchModelCleanupAfterFailure(t *testing.T) {
+	dir := t.TempDir()
+	cfg := platform.Config{Platform: platform.Linux, TmpDir: dir}
+	m := newPatchModel(cfg, 80, 24)
+
+	// Set up the model with an output directory manually (mimicking start()).
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+	m.outDir = dir // outDir survives until cleanup is called
+
+	// Simulate a patch error
+	doneMsg := patchFontDoneMsg{RunID: 1, Index: 0, Produced: "", Err: fmt.Errorf("patch failed: something went wrong")}
+	m, _ = m.Update(doneMsg)
+
+	if m.failed != true {
+		t.Fatalf("expected failed=true, got %v", m.failed)
+	}
+	// After failure, cleanup should have run and outDir should be empty
+	if m.outDir != "" {
+		t.Fatalf("expected outDir to be empty after failure+cleanup, got %q", m.outDir)
+	}
+}
+
+// TestPatchModelOutDirSurvivesEsc tests that outDir is not removed immediately
+// on Esc, but only when the in-flight patchFontDoneMsg arrives while cancelling
+// is set.
+func TestPatchModelOutDirSurvivesEsc(t *testing.T) {
+	dir := t.TempDir()
+	cfg := platform.Config{Platform: platform.Linux, TmpDir: dir}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+	m.running = true
+	m.outDir = dir // set outDir to the temp dir
+
+	// Simulate Esc press - sets cancelling but does NOT remove outDir
+	escMsg := tea.KeyMsg{Type: tea.KeyEsc}
+	m, _ = m.Update(escMsg)
+
+	// outDir should still exist after Esc
+	if m.outDir == "" {
+		t.Fatal("expected outDir to survive after Esc alone")
+	}
+
+	// Now simulate patchFontDoneMsg arriving while cancelling is set - this
+	// should treat it as cancelled and clean up outDir
+	doneMsg := patchFontDoneMsg{RunID: 1, Index: 0, Produced: "", Err: nil}
+	m, _ = m.Update(doneMsg)
+
+	// After cancellation, outDir should be cleaned up and done should be true
+	if m.outDir != "" {
+		t.Fatalf("expected outDir to be cleaned up after cancel+done, got %q", m.outDir)
+	}
+	if m.done != true {
+		t.Fatalf("expected done=true after cancelled, got %v", m.done)
+	}
+	if m.failed != false {
+		t.Fatalf("expected failed=false after cancelled, got %v", m.failed)
+	}
+	if m.status != "Cancelled." {
+		t.Fatalf("expected status 'Cancelled.', got '%s'", m.status)
 	}
 }
 
