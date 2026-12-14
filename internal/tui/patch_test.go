@@ -1,0 +1,550 @@
+package tui
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/Razael-Fox/Mux-NF/internal/platform"
+)
+
+func contains(arr []string, s string) bool {
+	for _, v := range arr {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// TestResolveSourceFontsTermuxFilePresent tests that resolveSourceFonts returns
+// the font file for Termux when the font file exists.
+func TestResolveSourceFontsTermuxFilePresent(t *testing.T) {
+	dir := t.TempDir()
+	fontFile := filepath.Join(dir, "font.ttf")
+	if err := os.WriteFile(fontFile, []byte("font data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := platform.Config{
+		Platform: platform.Termux,
+		FontDest: fontFile,
+	}
+
+	fonts, err := resolveSourceFonts(cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(fonts) != 1 || fonts[0] != fontFile {
+		t.Fatalf("expected [%s], got %v", fontFile, fonts)
+	}
+}
+
+// TestResolveSourceFontsTermuxFileAbsent tests that resolveSourceFonts returns
+// an error for Termux when the font file is absent.
+func TestResolveSourceFontsTermuxFileAbsent(t *testing.T) {
+	cfg := platform.Config{
+		Platform: platform.Termux,
+		FontDest: filepath.Join(t.TempDir(), "nonexistent.ttf"),
+	}
+
+	_, err := resolveSourceFonts(cfg)
+	if err == nil {
+		t.Fatal("expected error when font file is absent")
+	}
+	if !strings.Contains(err.Error(), "No active font found") {
+		t.Fatalf("expected 'No active font found' error, got: %v", err)
+	}
+}
+
+// TestResolveSourceFontsLinuxMixedDir tests that resolveSourceFonts returns
+// .ttf/.otf files in the directory, skipping names containing "Nerd".
+func TestResolveSourceFontsLinuxMixedDir(t *testing.T) {
+	dir := t.TempDir()
+	fontDest := filepath.Join(dir, "Fonts")
+
+	// Create a mix of font files, including Nerd Fonts and regular fonts
+	if err := os.MkdirAll(fontDest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fontDest, "FiraCode.ttf"), []byte("font"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fontDest, "FiraCodeNerdFont-Regular.ttf"), []byte("font"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fontDest, "UbuntuMono.ttf"), []byte("font"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := platform.Config{
+		Platform: platform.Linux,
+		FontDest: fontDest,
+	}
+
+	fonts, err := resolveSourceFonts(cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// Should find FiraCode.ttf and UbuntuMono.ttf, skip FiraCodeNerdFont-Regular.ttf (contains "Nerd")
+	if len(fonts) != 2 {
+		t.Fatalf("expected 2 fonts, got %d: %v", len(fonts), fonts)
+	}
+	names := make([]string, len(fonts))
+	for i, f := range fonts {
+		names[i] = filepath.Base(f)
+	}
+	if !contains(names, "FiraCode.ttf") {
+		t.Fatalf("expected FiraCode.ttf in result, got %v", names)
+	}
+	if !contains(names, "UbuntuMono.ttf") {
+		t.Fatalf("expected UbuntuMono.ttf in result, got %v", names)
+	}
+	if contains(names, "FiraCodeNerdFont-Regular.ttf") {
+		t.Fatalf("expected FiraCodeNerdFont-Regular.ttf to be skipped (contains Nerd), got %v", names)
+	}
+}
+
+// TestResolveSourceFontsLinuxOnlyNerdDir tests that resolveSourceFonts returns
+// an error when all fonts contain "Nerd".
+func TestResolveSourceFontsLinuxOnlyNerdDir(t *testing.T) {
+	dir := t.TempDir()
+	fontDest := filepath.Join(dir, "Fonts")
+
+	if err := os.MkdirAll(fontDest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fontDest, "FiraCodeNerdFont-Regular.ttf"), []byte("font"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fontDest, "AnotherNerdFont-Regular.ttf"), []byte("font"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := platform.Config{
+		Platform: platform.Linux,
+		FontDest: fontDest,
+	}
+
+	_, err := resolveSourceFonts(cfg)
+	if err == nil {
+		t.Fatal("expected error when all fonts are Nerd Fonts")
+	}
+	if !strings.Contains(err.Error(), "All fonts are already Nerd Fonts") {
+		t.Fatalf("expected 'All fonts are already Nerd Fonts' error, got: %v", err)
+	}
+}
+
+// TestResolveSourceFontsLinuxEmptyDir tests that resolveSourceFonts returns
+// an error for an empty directory.
+func TestResolveSourceFontsLinuxEmptyDir(t *testing.T) {
+	dir := t.TempDir()
+	fontDest := filepath.Join(dir, "Fonts")
+
+	if err := os.MkdirAll(fontDest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := platform.Config{
+		Platform: platform.Linux,
+		FontDest: fontDest,
+	}
+
+	_, err := resolveSourceFonts(cfg)
+	if err == nil {
+		t.Fatal("expected error when font directory is empty")
+	}
+	if !strings.Contains(err.Error(), "No font files found in") {
+		t.Fatalf("expected 'No font files found in' error, got: %v", err)
+	}
+}
+
+// TestResolveSourceFontsUnsupportedPlatform tests that resolveSourceFonts returns
+// an error for unsupported platforms.
+func TestResolveSourceFontsUnsupportedPlatform(t *testing.T) {
+	cfg := platform.Config{
+		Platform: "windows",
+		FontDest: "",
+	}
+
+	_, err := resolveSourceFonts(cfg)
+	if err == nil {
+		t.Fatal("expected error for unsupported platform")
+	}
+	if !strings.Contains(err.Error(), "unsupported platform") {
+		t.Fatalf("expected 'unsupported platform' error, got: %v", err)
+	}
+}
+
+// TestInstallPatchedSuccess tests that installPatched opens a font file and
+// applies it via installer.ApplyFace.
+func TestInstallPatchedSuccess(t *testing.T) {
+	// Create a temporary font file
+	dir := t.TempDir()
+	fontPath := filepath.Join(dir, "testfont.ttf")
+	if err := os.WriteFile(fontPath, []byte("test font data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a config (we just need platform set; FontDest will be checked)
+	cfg := platform.Config{
+		Platform: platform.Linux,
+		FontDest: filepath.Join(dir, "fonts"),
+	}
+
+	// installPatched opens the file and calls ApplyFace
+	err := installPatched(fontPath, cfg)
+	if err != nil {
+		t.Fatalf("installPatched returned error: %v", err)
+	}
+}
+
+// TestInstallPatchedMissingSourceError tests that installPatched returns an
+// error for a missing font file.
+func TestInstallPatchedMissingSourceError(t *testing.T) {
+	// Non-existent font file
+	cfg := platform.Config{
+		Platform: platform.Linux,
+		FontDest: filepath.Join(t.TempDir(), "fonts"),
+	}
+
+	fontPath := "/nonexistent/font.ttf"
+	err := installPatched(fontPath, cfg)
+	if err == nil {
+		t.Fatal("expected error for missing font file")
+	}
+}
+
+// TestPatchModelNew tests that newPatchModel creates a model with correct defaults.
+func TestPatchModelNew(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+	if m.runID != 0 {
+		t.Fatalf("expected runID 0, got %d", m.runID)
+	}
+	if m.termWidth != 80 || m.termHeight != 24 {
+		t.Fatalf("expected termWidth=80 termHeight=24, got %d %d", m.termWidth, m.termHeight)
+	}
+}
+
+// TestPatchModelSetSize tests that setSize updates the terminal dimensions.
+func TestPatchModelSetSize(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+	m.setSize(100, 30)
+	if m.termWidth != 100 || m.termHeight != 30 {
+		t.Fatalf("expected termWidth=100 termHeight=30, got %d %d", m.termWidth, m.termHeight)
+	}
+	m.setSize(-1, -1) // should fallback to defaults
+	if m.termWidth != 60 || m.termHeight != 24 {
+		t.Fatalf("expected fallback to 60x24, got %d %d", m.termWidth, m.termHeight)
+	}
+}
+
+// TestPatchModelStartPreflight tests that start() returns a command that
+// produces a patchPreflightMsg.
+func TestPatchModelStartPreflight(t *testing.T) {
+	dir := t.TempDir()
+	cfg := platform.Config{Platform: platform.Linux, TmpDir: dir}
+	m := newPatchModel(cfg, 80, 24)
+
+	// start() sets up the model, and we simulate a successful preflight
+	cmd := m.start()
+
+	// Execute the command and check the message
+	msg := cmd()
+	switch msg := msg.(type) {
+	case patchPreflightMsg:
+		if msg.RunID != m.runID {
+			t.Fatalf("expected runID %d, got %d", m.runID, msg.RunID)
+		}
+		if msg.Script != "" {
+			t.Logf("Script found: %s", msg.Script)
+		}
+		if msg.Err != nil {
+			t.Logf("Error (expected in some cases): %v", msg.Err)
+		}
+	default:
+		t.Fatalf("expected patchPreflightMsg, got %T", msg)
+	}
+}
+
+// TestPatchModelUpdatePreflightSuccess tests that Update handles a successful
+// preflight message correctly.
+func TestPatchModelUpdatePreflightSuccess(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "font-patcher"), []byte("#!/bin/sh\necho done\n"), 0o755)
+	_ = os.Setenv("MUX_NF_PATCH_DIR", dir)
+	cfg := platform.Config{Platform: platform.Linux, TmpDir: dir}
+	m := newPatchModel(cfg, 80, 24)
+
+	// start() sets up the model, and we simulate a successful preflight
+	m.start()
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+
+	// Simulate receiving a patchPreflightMsg with matching runID and no error
+	preflightMsg := patchPreflightMsg{RunID: 1, Script: "test-script.pscrt", Err: nil}
+	m, cmd := m.Update(preflightMsg)
+
+	if m.running != true {
+		t.Fatalf("expected running=true after successful preflight, got %v", m.running)
+	}
+	if m.status != "Patching font.ttf..." {
+		t.Fatalf("expected status 'Patching font.ttf...', got '%s'", m.status)
+	}
+	if m.script != "test-script.pscrt" {
+		t.Fatalf("expected script 'test-script.pscrt', got '%s'", m.script)
+	}
+
+	// The command should be patchOneCmd
+	if cmd == nil {
+		t.Fatal("expected non-nil command after preflight success")
+	}
+	// Note: per-font command execution requires fontforge; verified separately.
+}
+
+// TestPatchModelUpdatePreflightError tests that Update handles a preflight
+// error message correctly.
+func TestPatchModelUpdatePreflightError(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "font-patcher"), []byte("#!/bin/sh\necho done\n"), 0o755)
+	_ = os.Setenv("MUX_NF_PATCH_DIR", dir)
+	cfg := platform.Config{Platform: platform.Linux, TmpDir: dir}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+
+	// Simulate receiving a patchPreflightMsg with an error
+	preflightMsg := patchPreflightMsg{RunID: 1, Script: "", Err: fmt.Errorf("font-patcher script not found")}
+	m, _ = m.Update(preflightMsg)
+
+	if m.failed != true {
+		t.Fatalf("expected failed=true after preflight error, got %v", m.failed)
+	}
+	if m.errText != "font-patcher script not found" {
+		t.Fatalf("expected errText 'font-patcher script not found', got '%s'", m.errText)
+	}
+	if m.running != false {
+		t.Fatalf("expected running=false after preflight error, got %v", m.running)
+	}
+}
+
+// TestPatchModelUpdateFontDoneSuccess tests that Update handles a successful
+// patchFontDoneMsg correctly (single font).
+func TestPatchModelUpdateFontDoneSuccess(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+
+	// Simulate a successful patchFontDoneMsg
+	doneMsg := patchFontDoneMsg{RunID: 1, Index: 0, Produced: "/some/output/font.ttf", Err: nil}
+	m, _ = m.Update(doneMsg)
+
+	// Should finish (only one font)
+	if m.done != true {
+		t.Fatalf("expected done=true after last font success, got %v", m.done)
+	}
+	if m.completed != 1 {
+		t.Fatalf("expected completed=1, got %d", m.completed)
+	}
+	if m.status != "Patched 1 font(s) successfully!" {
+		t.Fatalf("expected status 'Patched 1 font(s) successfully!', got '%s'", m.status)
+	}
+}
+
+// TestPatchModelUpdateFontDoneSuccessMultiple tests that Update handles
+// successful patchFontDoneMsg for multiple fonts.
+func TestPatchModelUpdateFontDoneSuccessMultiple(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.runID = 1
+	m.fonts = []string{"/some/font1.ttf", "/some/font2.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+
+	// First font success
+	doneMsg1 := patchFontDoneMsg{RunID: 1, Index: 0, Produced: "/out/font1.ttf", Err: nil}
+	m, _ = m.Update(doneMsg1)
+
+	if m.completed != 1 {
+		t.Fatalf("expected completed=1 after first font, got %d", m.completed)
+	}
+	if m.current != 1 {
+		t.Fatalf("expected current=1 after first font, got %d", m.current)
+	}
+	if m.done != false {
+		t.Fatalf("expected done=false after first font (more to go), got %v", m.done)
+	}
+
+	// Second font success
+	doneMsg2 := patchFontDoneMsg{RunID: 1, Index: 1, Produced: "/out/font2.ttf", Err: nil}
+	m, _ = m.Update(doneMsg2)
+
+	if m.completed != 2 {
+		t.Fatalf("expected completed=2 after second font, got %d", m.completed)
+	}
+	if m.done != true {
+		t.Fatalf("expected done=true after last font, got %v", m.done)
+	}
+	if m.status != "Patched 2 font(s) successfully!" {
+		t.Fatalf("expected status 'Patched 2 font(s) successfully!', got '%s'", m.status)
+	}
+}
+
+// TestPatchModelUpdateFontDoneError tests that Update handles a patch error
+// correctly (FAIL_FAST).
+func TestPatchModelUpdateFontDoneError(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+
+	// Simulate a patch error
+	doneMsg := patchFontDoneMsg{RunID: 1, Index: 0, Produced: "", Err: fmt.Errorf("patch failed: something went wrong")}
+	m, _ = m.Update(doneMsg)
+
+	if m.failed != true {
+		t.Fatalf("expected failed=true after patch error, got %v", m.failed)
+	}
+	if m.errText != "patch failed: something went wrong" {
+		t.Fatalf("expected errText 'patch failed: something went wrong', got '%s'", m.errText)
+	}
+	if m.running != false {
+		t.Fatalf("expected running=false after patch error, got %v", m.running)
+	}
+	if m.status != "patch failed: something went wrong" {
+		t.Fatalf("expected status to be errText, got '%s'", m.status)
+	}
+}
+
+// TestPatchModelUpdateStaleRunIDIgnored tests that stale messages with a
+// mismatched runID are ignored.
+func TestPatchModelUpdateStaleRunIDIgnored(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+
+	m.runID = 2 // change runID to simulate a new session
+	// Send a stale preflight msg with old runID
+	stalePreflight := patchPreflightMsg{RunID: 1, Script: "old-script", Err: nil}
+	m, _ = m.Update(stalePreflight)
+	// Should be ignored, model unchanged
+	if m.runID != 2 {
+		t.Fatalf("runID should remain 2, got %d", m.runID)
+	}
+	if m.running != false {
+		t.Fatalf("running should remain false, got %v", m.running)
+	}
+
+	// Send a stale font-done msg with old runID
+	staleDone := patchFontDoneMsg{RunID: 1, Index: 0, Produced: "/out/font.ttf", Err: nil}
+	m, _ = m.Update(staleDone)
+	if m.runID != 2 {
+		t.Fatalf("runID should remain 2, got %d", m.runID)
+	}
+}
+
+// TestPatchModelUpdateEscCancelling tests that Esc sets cancelling and stops
+// the model.
+func TestPatchModelUpdateEscCancelling(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+	m.running = true
+
+	// Simulate Esc press
+	escMsg := tea.KeyMsg{Type: tea.KeyEsc}
+	m, _ = m.Update(escMsg)
+
+	if m.cancelling != true {
+		t.Fatalf("expected cancelling=true after Esc, got %v", m.cancelling)
+	}
+	if m.running != false {
+		t.Fatalf("expected running=false after Esc/stop, got %v", m.running)
+	}
+}
+
+// TestPatchModelViewRunning tests the View when the model is running.
+func TestPatchModelViewRunning(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.completed = 2
+	m.status = "Patching font.ttf..."
+	m.running = true
+
+	view := m.View()
+	if !strings.Contains(view, "Patching Fonts") {
+		t.Fatalf("view should contain 'Patching Fonts', got:\n%s", view)
+	}
+	if !strings.Contains(view, "font") {
+		t.Fatalf("view should contain current font base name, got:\n%s", view)
+	}
+	if !strings.Contains(view, "(2 / 1)") {
+		t.Fatalf("view should contain '(2 / 1)', got:\n%s", view)
+	}
+	if !strings.Contains(view, "[Esc] Cancel") {
+		t.Fatalf("view should contain '[Esc] Cancel' while running, got:\n%s", view)
+	}
+}
+
+// TestPatchModelViewFailed tests the View when the model has failed.
+func TestPatchModelViewFailed(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.failed = true
+	m.errText = "Something went wrong"
+	m.running = false
+
+	view := m.View()
+	if !strings.Contains(view, "Something went wrong") {
+		t.Fatalf("view should contain error text, got:\n%s", view)
+	}
+}
+
+// TestPatchModelViewDone tests the View when the model is done.
+func TestPatchModelViewDone(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.done = true
+	m.completed = 3
+	m.status = "Patched 3 font(s) successfully!"
+	m.running = false
+
+	view := m.View()
+	if !strings.Contains(view, "Patched 3 font(s) successfully!") {
+		t.Fatalf("view should contain success status, got:\n%s", view)
+	}
+}
