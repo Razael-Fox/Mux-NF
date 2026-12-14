@@ -314,11 +314,39 @@ func (m *patchModel) setSize(w, h int) {
 	}
 }
 
+// resetRun resets all run-scoped fields to their initial values.
+// Must be called before start() sets up a new run, after any previous
+// ctx has been cancelled and outDir has been cleaned up.
+func (m *patchModel) resetRun() {
+	m.cancelling = false
+	m.done = false
+	m.failed = false
+	m.running = false
+	m.status = ""
+	m.errText = ""
+	m.script = ""
+	m.completed = 0
+	m.current = 0
+	m.outDir = ""
+	m.ctx = nil
+	m.cancel = nil
+}
+
 // start sets up the model for font patching. It increments runID, creates a
 // context via context.WithCancel, and creates an output directory via
 // os.MkdirTemp. The returned tea.Cmd runs patcher.FindScript() then
 // patcher.CheckFontforge(); on success it returns patchPreflightMsg.
 func (m *patchModel) start() tea.Cmd {
+	// First, cancel any previous ctx and cleanup any existing outDir
+	// to prevent state leaks from a prior run (e.g. restart after Esc).
+	if m.cancel != nil {
+		m.cancel()
+	}
+	m.cleanup()
+
+	// Then reset all run-scoped fields structurally in one assignment.
+	m.resetRun()
+
 	m.runID++
 	var err error
 	m.ctx, m.cancel = context.WithCancel(context.Background())
@@ -338,7 +366,6 @@ func (m *patchModel) start() tea.Cmd {
 			return patchPreflightMsg{RunID: m.runID, Script: script, Err: checkErr}
 		}
 
-		m.script = script
 		return patchPreflightMsg{RunID: m.runID, Script: script, Err: nil}
 	}
 }
