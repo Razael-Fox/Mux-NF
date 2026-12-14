@@ -42,7 +42,7 @@ func FindScript() (string, error) {
 	// Step 3: Check cwd
 	wd, err := os.Getwd()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("font-patcher script not found (check %s environment variable): %w", EnvPatchDir, err)
 	}
 	path := filepath.Join(wd, "patch", "font-patcher")
 	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
@@ -78,7 +78,9 @@ func CheckFontforge() error {
 // (case-insensitive) and returns the newest file by ModTime. If no font files are found,
 // it returns an error. When the context is done, the error wraps ctx.Err().
 func Patch(ctx context.Context, script, fontPath, outDir string) (string, error) {
-	os.MkdirAll(outDir, 0755)
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return "", fmt.Errorf("create output dir: %w", err)
+	}
 
 	cmd := exec.CommandContext(ctx, "fontforge", "--script", script, "--complete", "--quiet", "--outputdir", outDir, fontPath)
 	output, err := cmd.CombinedOutput()
