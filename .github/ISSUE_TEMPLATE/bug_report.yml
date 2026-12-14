@@ -1,0 +1,80 @@
+name: Bug report
+description: Something went wrong with mux-nf
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please fill in as much as you can so it can be reproduced.
+
+  - type: input
+    id: version
+    attributes:
+      label: mux-nf version
+      description: Output of `mux-nf --version`.
+      placeholder: v2.0.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: OS / platform
+      options:
+        - Termux (Android)
+        - macOS
+        - Linux
+        - Other (say which in the description)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: Install method
+      options:
+        - One-line installer (curl ... | bash)
+        - install.sh from GitHub
+        - Built from source
+        - Prebuilt binary from GitHub Releases
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact commands or TUI actions that trigger the bug.
+      placeholder: |
+        1. Run `mux-nf`
+        2. Select "Install New Fonts"
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead. Include any error message shown in the TUI.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Paste relevant lines from the log file, or terminal output.
+        Log path: `~/.mux-nf/logs.txt` on Termux, `~/.config/mux-nf/logs.txt` on macOS and Linux.
+      render: shell
+    validations:
+      required: false

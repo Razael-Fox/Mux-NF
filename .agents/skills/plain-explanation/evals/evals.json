@@ -1,0 +1,23 @@
+{
+  "skill_name": "plain-explanation",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "@plain-explanation Explain the keyboard and reduced-motion changes that were just made, without technical language.",
+      "expected_output": "A short, everyday-language explanation: buttons work the same on every screen, there are new settings to turn off animations and colors, with no jargon like key.Matches or tea.Tick.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Review this diff technically and name the files and lines that have problems.",
+      "expected_output": "Skill does NOT activate (not mentioned): the answer stays technical with file:line citations as usual.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "@plain-explanation What does the 'permission denied' error mean when running install.sh?",
+      "expected_output": "A plain explanation: the app is not allowed to write to the target folder, plus practical steps to fix it, without unnecessary technical terms.",
+      "files": []
+    }
+  ]
+}

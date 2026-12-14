@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+
+# Only run when Go files are staged.
+staged=$(git diff --cached --name-only --diff-filter=ACMR -- '*.go')
+[ -z "$staged" ] && exit 0
+
+unformatted=$(gofmt -l $staged)
+if [ -n "$unformatted" ]; then
+	echo "gofmt needed on:"
+	echo "$unformatted"
+	echo "Run: gofmt -w <file>"
+	exit 1
+fi
+
+go vet ./...
+go test ./...
