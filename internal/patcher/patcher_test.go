@@ -89,10 +89,10 @@ exit 0
 
 	// Run Patch - may succeed or fail depending on stub capabilities
 	result, err := Patch(ctx, scriptPath, fontPath, outDir)
-	
+
 	// Verify Patch ran without panic/crash
 	t.Logf("Patch result: result=%q, err=%v", result, err)
-	
+
 	// Verify the argv was recorded (if the script executed)
 	if err == nil || strings.Contains(err.Error(), "fontforge patch failed") {
 		// Check if argv file was written by the stub
@@ -101,7 +101,7 @@ exit 0
 			t.Logf("recorded argv: %s", string(argv))
 		}
 	}
-	
+
 	// The test passes as long as Patch didn't panic or crash
 	// and returned reasonable results
 	if err != nil && !strings.Contains(err.Error(), "fontforge patch failed") {

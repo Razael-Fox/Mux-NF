@@ -15,9 +15,10 @@ import (
 const EnvPatchDir = "MUX_NF_PATCH_DIR"
 
 // FindScript locates the font-patcher script using the following search order:
-//   1. If MUX_NF_PATCH_DIR is non-empty, check <MUX_NF_PATCH_DIR>/font-patcher.
-//   2. Check <directory of os.Executable()>/patch/font-patcher.
-//   3. Check <cwd>/patch/font-patcher.
+//  1. If MUX_NF_PATCH_DIR is non-empty, check <MUX_NF_PATCH_DIR>/font-patcher.
+//  2. Check <directory of os.Executable()>/patch/font-patcher.
+//  3. Check <cwd>/patch/font-patcher.
+//
 // The first regular file found is returned. If none are found, an error is returned
 // containing both "font-patcher script not found" and EnvPatchDir.
 func FindScript() (string, error) {
@@ -69,7 +70,9 @@ func CheckFontforge() error {
 
 // Patch runs the Nerd Fonts font-patcher script on the given font file.
 // It first creates the output directory, then executes:
-//   fontforge --script <script> --complete --quiet --outputdir <outDir> <fontPath>
+//
+//	fontforge --script <script> --complete --quiet --outputdir <outDir> <fontPath>
+//
 // CombinedOutput is captured. On failure the error wraps the exit error and includes
 // at most the last 500 bytes of output. On success it scans outDir for .ttf/.otf files
 // (case-insensitive) and returns the newest file by ModTime. If no font files are found,
