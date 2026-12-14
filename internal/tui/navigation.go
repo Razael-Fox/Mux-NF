@@ -18,7 +18,7 @@ type backMsg struct{}
 // in history and are skipped when popping back.
 func (s screen) transient() bool {
 	switch s {
-	case screenFetching, screenClearing, screenProcessing, screenClearConfirm, screenRestoreConfirm, screenUpdateConfirm, screenUpdating:
+	case screenFetching, screenClearing, screenProcessing, screenClearConfirm, screenRestoreConfirm, screenUpdateConfirm, screenUpdating, screenPatchConfirm, screenPatching:
 		return true
 	default:
 		return false

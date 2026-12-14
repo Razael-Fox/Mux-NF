@@ -217,7 +217,7 @@ func (m patchModel) Update(msg tea.Msg) (patchModel, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
-		if isEsc(msg) && m.running {
+		if (isEsc(msg) || msg.String() == "ctrl+c") && m.running {
 			m.cancelling = true
 			m.stop()
 			m.running = false

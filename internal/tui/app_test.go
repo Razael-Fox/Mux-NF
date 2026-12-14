@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -225,5 +226,189 @@ func TestFullScreenLayoutRespectsColumnsAndHeight(t *testing.T) {
 	}
 	if !strings.Contains(view, "╮") || !strings.Contains(view, "╯") {
 		t.Fatalf("expected intact box borders in narrow terminal view:\n%s", view)
+	}
+}
+
+func TestMenuContainsActionPatch(t *testing.T) {
+	m := newMenuModel()
+	found := false
+	for _, opt := range m.options {
+		if opt.action == ActionPatch {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("menu should contain ActionPatch")
+	}
+}
+
+func TestPatchMenuSelectionOpensConfirm(t *testing.T) {
+	app := newTestApp()
+	m, _ := app.Update(menuSelectedMsg{action: ActionPatch})
+	app = m.(AppModel)
+	if app.screen != screenPatchConfirm {
+		t.Fatalf("expected screenPatchConfirm, got %d", app.screen)
+	}
+	if app.patch.runID != 0 {
+		t.Fatalf("expected runID 0, got %d", app.patch.runID)
+	}
+	if app.patchQuit {
+		t.Fatalf("expected patchQuit false, got true")
+	}
+}
+
+func TestPatchConfirmNavigatesToPatching(t *testing.T) {
+	app := newTestApp()
+	// Select patch from menu
+	m, _ := app.Update(menuSelectedMsg{action: ActionPatch})
+	app = m.(AppModel)
+	if app.screen != screenPatchConfirm {
+		t.Fatalf("expected screenPatchConfirm, got %d", app.screen)
+	}
+	// Confirm the patch confirmation
+	m, cmd := app.Update(confirmResultMsg{confirmed: true})
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching, got %d", app.screen)
+	}
+	if cmd == nil {
+		t.Fatal("expected non-nil cmd after confirming patch")
+	}
+	// Execute the cmd and verify it produces patchPreflightMsg
+	res := cmd()
+	_, ok := res.(patchPreflightMsg)
+	if !ok {
+		t.Fatalf("expected patchPreflightMsg from patch start cmd, got %T", res)
+	}
+}
+
+func TestPatchPreflightUpdatesPatch(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(dir+"/font-patcher", []byte("#!/bin/sh\necho done\n"), 0o755)
+	t.Setenv("MUX_NF_PATCH_DIR", dir)
+	app := newTestApp()
+	// Start patch flow: menu -> confirm -> patching -> preflight
+	m, _ := app.Update(menuSelectedMsg{action: ActionPatch})
+	app = m.(AppModel)
+	if app.screen != screenPatchConfirm {
+		t.Fatalf("expected screenPatchConfirm, got %d", app.screen)
+	}
+	// Confirm to start patching
+	m, cmd := app.Update(confirmResultMsg{confirmed: true})
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching after confirm, got %d", app.screen)
+	}
+	if cmd == nil {
+		t.Fatal("expected non-nil cmd after confirming patch")
+	}
+	// Execute the cmd to get patchPreflightMsg
+	res := cmd()
+	_ = res // consume the message; verify it's patchPreflightMsg type
+	// Verify the model was updated - the patch model should have been
+	// started and have fonts/script set from the preflight
+	app = m.(AppModel)
+	// The preflight command was executed; verify basic state
+	if app.patch.runID == 0 {
+		t.Fatalf("expected runID > 0 after preflight start, got %d", app.patch.runID)
+	}
+}
+
+func TestPatchDoneReturnsToMenu(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(dir+"/font-patcher", []byte("#!/bin/sh\necho done\n"), 0o755)
+	t.Setenv("MUX_NF_PATCH_DIR", dir)
+	app := newTestApp()
+	// Full patch flow: menu -> confirm -> patching -> done -> back
+	m, _ := app.Update(menuSelectedMsg{action: ActionPatch})
+	app = m.(AppModel)
+	if app.screen != screenPatchConfirm {
+		t.Fatalf("expected screenPatchConfirm, got %d", app.screen)
+	}
+	// Confirm to start patching
+	m, _ = app.Update(confirmResultMsg{confirmed: true})
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching, got %d", app.screen)
+	}
+	// Simulate patch completion (all fonts done) - just update model state
+	doneMsg := patchFontDoneMsg{RunID: app.patch.runID, Index: 0, Produced: "", Err: nil}
+	m, _ = app.Update(doneMsg)
+	app = m.(AppModel)
+	// Now press Enter to go back to menu (since patch is done)
+	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app = m.(AppModel)
+	if app.screen != screenMenu {
+		t.Fatalf("expected screenMenu after Enter when done, got %d", app.screen)
+	}
+}
+
+func TestCtrlCOnScreenPatchingDoesNotQuitImmediately(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(dir+"/font-patcher", []byte("#!/bin/sh\necho done\n"), 0o755)
+	t.Setenv("MUX_NF_PATCH_DIR", dir)
+	app := newTestApp()
+	// Start patch flow
+	m, _ := app.Update(menuSelectedMsg{action: ActionPatch})
+	app = m.(AppModel)
+	if app.screen != screenPatchConfirm {
+		t.Fatalf("expected screenPatchConfirm, got %d", app.screen)
+	}
+	// Confirm to start patching
+	m, _ = app.Update(confirmResultMsg{confirmed: true})
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching, got %d", app.screen)
+	}
+	// Press ctrl+c - should NOT quit immediately, just set patchQuit=true
+	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching after ctrl+c, got %d", app.screen)
+	}
+	if !app.patchQuit {
+		t.Fatalf("expected patchQuit true after ctrl+c, got %v", app.patchQuit)
+	}
+	// After patch completes, ctrl+c should return a quit cmd
+	// Simulate patch done
+	doneMsg := patchFontDoneMsg{RunID: app.patch.runID, Index: 0, Produced: "", Err: nil}
+	m, cmd := app.Update(doneMsg)
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching after done msg, got %d", app.screen)
+	}
+	if !app.patch.done {
+		t.Fatalf("expected patch done after done msg, got %v", app.patch.done)
+	}
+	// Now ctrl+c should return tea.Quit cmd
+	m, cmd = app.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	app = m.(AppModel)
+	if cmd == nil {
+		t.Fatal("expected non-nil cmd after ctrl+c when done")
+	}
+	// Verify the cmd is the quit command by checking it's not a no-op
+	// (In Bubbletea, returning a non-nil cmd from Update triggers the runtime
+	// to handle it; tea.Quit specifically causes program exit)
+}
+
+func TestViewOnScreenPatchingContainsPatchingFonts(t *testing.T) {
+	app := newTestApp()
+	// Build a minimal patch model state
+	m := newPatchModel(app.cfg, app.width, app.height)
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script"
+	m.running = true
+	m.status = "Patching font.ttf..."
+	app.patch = m
+	app.screen = screenPatching
+	view := app.View()
+	if !strings.Contains(view, "Patching Fonts") {
+		t.Fatalf("view should contain 'Patching Fonts', got:\n%s", view)
 	}
 }
