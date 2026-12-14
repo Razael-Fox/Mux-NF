@@ -266,20 +266,35 @@ func TestPatchConfirmNavigatesToPatching(t *testing.T) {
 	if app.screen != screenPatchConfirm {
 		t.Fatalf("expected screenPatchConfirm, got %d", app.screen)
 	}
-	// Confirm the patch confirmation
-	m, cmd := app.Update(confirmResultMsg{confirmed: true})
+	// Drive the patch confirm via key event (Yes) instead of injecting confirmResultMsg
+	m, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	app = m.(AppModel)
+	if app.screen != screenPatchConfirm {
+		t.Fatalf("expected screenPatchConfirm after key event, got %d", app.screen)
+	}
+	// Execute the cmd to produce confirmResultMsg
+	res := cmd()
+	confirmedMsg, ok := res.(confirmResultMsg)
+	if !ok {
+		t.Fatalf("expected confirmResultMsg from cmd, got %T", res)
+	}
+	if !confirmedMsg.confirmed {
+		t.Fatalf("expected confirmed=true, got %+v", res)
+	}
+	// Now process the confirmResultMsg to navigate to patching
+	m, cmd2 := app.Update(confirmedMsg)
 	app = m.(AppModel)
 	if app.screen != screenPatching {
-		t.Fatalf("expected screenPatching, got %d", app.screen)
+		t.Fatalf("expected screenPatching after confirmResultMsg, got %d", app.screen)
 	}
-	if cmd == nil {
+	if cmd2 == nil {
 		t.Fatal("expected non-nil cmd after confirming patch")
 	}
-	// Execute the cmd and verify it produces patchPreflightMsg
-	res := cmd()
-	_, ok := res.(patchPreflightMsg)
+	// Execute the cmd2 and verify it produces patchPreflightMsg
+	res2 := cmd2()
+	_, ok = res2.(patchPreflightMsg)
 	if !ok {
-		t.Fatalf("expected patchPreflightMsg from patch start cmd, got %T", res)
+		t.Fatalf("expected patchPreflightMsg from patch start cmd, got %T", res2)
 	}
 }
 

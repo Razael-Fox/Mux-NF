@@ -294,13 +294,16 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		if m.screen == screenPatching {
 			if isEsc(msg) || msg.String() == "enter" {
-				if m.patch.done {
+				if m.patch.done || m.patch.failed {
 					m.goBack()
 					return m, nil
 				}
-				// If not done, let the key reach the patch model via per-screen dispatch
+				// If not done and not failed, let the key reach the patch model via per-screen dispatch
 			}
 			if msg.String() == "ctrl+c" {
+				if m.patch.failed {
+					return m, tea.Quit
+				}
 				m.patchQuit = true
 				// Don't return early; let the message flow to per-screen dispatch
 				// which forwards to patch model and handles the quit logic
@@ -625,7 +628,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.fontList, cmd = m.fontList.Update(msg)
 	case screenProcessing:
 		m.progress, cmd = m.progress.Update(msg)
-	case screenClearConfirm, screenRestoreConfirm, screenUpdateConfirm:
+	case screenClearConfirm, screenRestoreConfirm, screenUpdateConfirm, screenPatchConfirm:
 		m.confirm, cmd = m.confirm.Update(msg)
 	case screenLogs:
 		m.logViewer, cmd = m.logViewer.Update(msg)
@@ -665,7 +668,7 @@ func (m AppModel) View() string {
 		b.WriteString(m.fontList.View())
 	case screenProcessing:
 		b.WriteString(m.progress.View())
-	case screenClearConfirm, screenRestoreConfirm:
+	case screenClearConfirm, screenRestoreConfirm, screenPatchConfirm:
 		b.WriteString(m.confirm.View())
 	case screenUpdateConfirm:
 		b.WriteString(m.confirm.View())

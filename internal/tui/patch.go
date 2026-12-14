@@ -158,10 +158,11 @@ func (m patchModel) Update(msg tea.Msg) (patchModel, tea.Cmd) {
 			return m, nil
 		}
 		if msg.Err != nil {
-			// Preflight error — FAIL_FAST: set failed, errText, stop the queue.
+			// Preflight error — FAIL_FAST: set failed, errText, stop the queue, mark done.
 			m.failed = true
 			m.errText = msg.Err.Error()
 			m.running = false
+			m.done = true
 			m.cleanup()
 			m.status = m.errText
 			return m, nil
@@ -192,10 +193,11 @@ func (m patchModel) Update(msg tea.Msg) (patchModel, tea.Cmd) {
 			return m, nil
 		}
 		if msg.Err != nil {
-			// Patch or install error — FAIL_FAST.
+			// Patch or install error — FAIL_FAST: mark done so the run is terminal.
 			m.failed = true
 			m.errText = msg.Err.Error()
 			m.running = false
+			m.done = true
 			m.cleanup()
 			m.status = m.errText
 			return m, nil
