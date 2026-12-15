@@ -102,6 +102,34 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bu
 go vet ./...`}</CodeBlock>
       </section>
 
+      <section className="mt-10">
+        <SectionTitle>Patching fonts on Termux (proot-distro)</SectionTitle>
+        <p className="mb-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+          Termux&apos;s fontforge build lacks Python support, so the bundled
+          Nerd Fonts font-patcher cannot run directly. Use a Debian container
+          via <Code>proot-distro</Code> instead (or patch on a desktop and copy
+          the <Code>.ttf</Code> over).
+        </p>
+        <CodeBlock>{`pkg install proot-distro
+proot-distro install debian
+proot-distro login debian
+apt update && apt install -y fontforge python3-fontforge`}</CodeBlock>
+        <p className="mt-4 mb-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+          Inside the container, make the font file reachable (for example via{' '}
+          <Code>/sdcard</Code> after <Code>termux-setup-storage</Code>) and
+          write the output to a directory Termux can read. The patch script tree
+          ships in this repository (<Code>patch/</Code>), or set{' '}
+          <Code>MUX_NF_PATCH_DIR</Code> to its location:
+        </p>
+        <CodeBlock>{`fontforge --script <path-to-font-patcher> --complete --quiet --outputdir /out <Font.ttf>`}</CodeBlock>
+        <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+          Exit the container, then install the patched <Code>.ttf</Code> with
+          Mux-NF (or copy it to <Code>~/.termux/font.ttf</Code> and run{' '}
+          <Code>termux-reload-settings</Code>). The container is several hundred
+          MB.
+        </p>
+      </section>
+
       <Link
         href="/docs/headless"
         className="mt-10 block rounded-xl border border-white/10 bg-black/50 p-5 transition-colors outline-none hover:border-tn-cyan/40 focus-visible:ring-3 focus-visible:ring-ring"
