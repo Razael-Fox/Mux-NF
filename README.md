@@ -36,6 +36,7 @@ A Blazing-Fast Interactive CLI Nerd Font Manager for Termux, macOS, and Linux â€
 - [Uninstall](#uninstall)
 - [Usage](#usage)
   - [Interactive Mode](#interactive-mode)
+  - [Patching the active font (Nerd Fonts)](#patching-the-active-font-nerd-fonts)
   - [Navigation](#navigation)
   - [Headless CLI Mode](#headless-cli-mode)
   - [Termux: Choosing the Active Font File](#termux-choosing-the-active-font-file)
@@ -61,6 +62,7 @@ A Blazing-Fast Interactive CLI Nerd Font Manager for Termux, macOS, and Linux â€
   - Live download/installation progress, with a separate scrollable panel that streams the extracted font files (newest at the bottom). The `Downloading...` status uses a left-to-right glowing sweep with a fading trail, and shares the same animated treatment with distinct states: **Offline** (amber reverse sweep), **Disk full** (red alarm blink with space needed vs. free), **Low memory** (magenta pulse with a clear reason), and **Error** (fast red sweep, always with an understandable reason). Failures keep the real cause visible instead of hiding it behind a generic "failed".
   - Scrollable, colorized activity log viewer.
   - Profile backup & restore (list of cached fonts in `config.json`).
+- **Patch Font (Nerd Fonts):** Patch the active font with Nerd Font glyphs using the bundled Nerd Fonts `font-patcher` script, then reinstall the patched result. See [Patching the active font (Nerd Fonts)](#patching-the-active-font-nerd-fonts).
 - **Resilient Fetching:** If GitHub is unreachable or the API rate limit (`403`) is hit, Mux-NF falls back to the release page HTML, then to locally cached `.zip` archives (offline mode).
 - **Headless CLI Mode:** Scriptable, non-interactive font installation for automation.
 
@@ -71,6 +73,7 @@ A Blazing-Fast Interactive CLI Nerd Font Manager for Termux, macOS, and Linux â€
 - **git** â€” only needed to clone the repository when building from source.
 - **C toolchain / cgo** when building on Termux from source â€” required for DNS (see [Troubleshooting](#troubleshooting)). The prebuilt `mux-nf-termux-android-arm64` artifact is already built with cgo.
 - A terminal with 256-color support for the TUI.
+- **FontForge with Python support** (optional, for **Patch Font (Nerd Fonts)**) â€” `fontforge` must be on `PATH`, and `fontforge -c "import fontforge, psMat"` must succeed. Supported on macOS/Linux with FontForge + Python support (for example `fontforge` and `python-fontforge`). Termux's `fontforge` build currently lacks Python support, so patching reports a clear unsupported error there.
 
 ## Install
 
@@ -171,9 +174,18 @@ Run `mux-nf` without arguments to open the TUI menu:
 mux-nf
 ```
 
-Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Import Backup**, **Clear Cache**, **Check for Updates**, and **Exit**.
+Menu actions: **Install New Fonts**, **Switch Active Font**, **Patch Font (Nerd Fonts)**, **View Logs**, **Backup Profile**, **Restore Profile**, **Import Backup**, **Clear Cache**, **Check for Updates**, and **Exit**.
 
 **Backup Profile** exports selected font faces (a specific `.ttf`/`.otf`, not a whole archive) as a portable zip in a folder you choose, so the backup survives clearing Termux app data. **Import Backup** applies faces from such a zip.
+
+### Patching the active font (Nerd Fonts)
+
+**Patch Font (Nerd Fonts)** patches the active font with Nerd Font glyphs and reinstalls the patched result.
+
+- **Script location.** Mux-NF looks for the bundled `font-patcher` script in this order: `$MUX_NF_PATCH_DIR/font-patcher`, then `<directory of the mux-nf executable>/patch/font-patcher`, then `./patch/font-patcher`. The `patch/` script tree ships in this repository, but release binaries do not include it. If you run an installed/prebuilt binary (for example from the one-line installer), set `MUX_NF_PATCH_DIR` to a directory that contains the `font-patcher` script and its `src/`/`bin/` data.
+- **Requirements.** `fontforge` must be on `PATH`, and `fontforge -c "import fontforge, psMat"` must succeed (FontForge with Python support). This works on macOS/Linux with FontForge + Python support; Termux's `fontforge` build lacks Python support, so patching reports a clear unsupported error there.
+- **Which fonts are patched.** On Termux, Mux-NF patches the active `~/.termux/font.ttf`. On macOS/Linux, it patches every `.ttf`/`.otf` in the font directory and skips files whose name already contains `Nerd`.
+- **Cancel.** `Esc` or `Ctrl+C` cancels an in-flight patch. Mux-NF waits for the `fontforge` process to exit before cleaning up temporary files.
 
 ### Navigation
 
