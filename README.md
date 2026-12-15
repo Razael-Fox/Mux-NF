@@ -187,6 +187,36 @@ Menu actions: **Install New Fonts**, **Switch Active Font**, **Patch Font (Nerd 
 - **Which fonts are patched.** On Termux, Mux-NF patches the active `~/.termux/font.ttf`. On macOS/Linux, it patches every `.ttf`/`.otf` in the font directory and skips files whose name already contains `Nerd`.
 - **Cancel.** `Esc` or `Ctrl+C` cancels an in-flight patch. Mux-NF waits for the `fontforge` process to exit before cleaning up temporary files.
 
+#### Patching on Termux with proot-distro
+
+Termux's `fontforge` build currently lacks Python support, so the bundled patcher cannot run directly on Termux. As a workaround, you can run the patcher inside a Debian userspace container with `proot-distro`:
+
+1. Install and enter the container:
+
+   ```sh
+   pkg install proot-distro
+   proot-distro install debian
+   proot-distro login debian
+   ```
+
+2. Inside the container, install FontForge with Python support:
+
+   ```sh
+   apt update && apt install -y fontforge python3-fontforge
+   ```
+
+3. Run the patcher against a font file that is reachable from the container. Termux storage is available inside `proot-distro` (after `termux-setup-storage`, under `/sdcard`), or you can copy the font into your Termux home, which `proot-distro` shares. Write the patched output to a directory you can read from Termux:
+
+   ```sh
+   fontforge --script <path-to-font-patcher> --complete --quiet --outputdir /out <Font.ttf>
+   ```
+
+   Use the patch script tree shipped in this repository (`patch/`) or point `MUX_NF_PATCH_DIR` at a directory that contains `font-patcher` and its `src/`/`bin/` data.
+
+4. Exit the container (`exit`), then install the patched `.ttf` with Mux-NF, or copy it to `~/.termux/font.ttf` and run `termux-reload-settings`.
+
+Note: the container is a full glibc Debian userspace (several hundred MB). Patching on a desktop machine and copying the resulting `.ttf` to Termux also works.
+
 ### Navigation
 
 In the menu use `↑`/`↓` (or `j`/`k`, `Home`/`End`) and `Enter`; `q` quits. In the font list use `↑`/`↓` (or `k`/`j` while search is closed), `PgUp`/`PgDn`, `Home`/`End`, `Space` to toggle a selection, `Enter` to confirm, and `Esc` to go back. Press `/` to reveal the search box (then `j`/`k` type into it); `Esc` closes search and clears the filter first.
