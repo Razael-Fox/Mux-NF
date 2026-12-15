@@ -153,6 +153,14 @@ func (m patchModel) Update(msg tea.Msg) (patchModel, tea.Cmd) {
 		return m, nil
 
 	case patchPreflightMsg:
+		// If cancellation was requested, take terminal path immediately.
+		if m.cancelling {
+			m.cleanup()
+			m.done = true
+			m.failed = false
+			m.status = "Cancelled."
+			return m, nil
+		}
 		// Ignore stale messages with a mismatched runID.
 		if msg.RunID != m.runID {
 			return m, nil
@@ -219,7 +227,7 @@ func (m patchModel) Update(msg tea.Msg) (patchModel, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
-		if (isEsc(msg) || msg.String() == "ctrl+c") && m.running {
+		if (isEsc(msg) || msg.String() == "ctrl+c") && m.runID > 0 && !m.done && !m.failed {
 			m.cancelling = true
 			m.stop()
 			m.running = false
