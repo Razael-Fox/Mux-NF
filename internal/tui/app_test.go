@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -408,6 +409,241 @@ func TestCtrlCOnScreenPatchingDoesNotQuitImmediately(t *testing.T) {
 	// Verify the cmd is the quit command by checking it's not a no-op
 	// (In Bubbletea, returning a non-nil cmd from Update triggers the runtime
 	// to handle it; tea.Quit specifically causes program exit)
+}
+
+// TestCtrlCOnScreenPatchingBeforePreflight tests that pressing ctrl+c on screenPatching
+// BEFORE patchPreflightMsg is processed results in a cancelled outcome with no patch command
+// started. The model should have cancelling=true and the status should reflect cancellation.
+func TestCtrlCOnScreenPatchingBeforePreflight(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(dir+"/font-patcher", []byte("#!/bin/sh\necho done\n"), 0o755)
+	t.Setenv("MUX_NF_PATCH_DIR", dir)
+	app := newTestApp()
+	// Start patch flow: menu -> confirm -> patching
+	m, _ := app.Update(menuSelectedMsg{action: ActionPatch})
+	app = m.(AppModel)
+	if app.screen != screenPatchConfirm {
+		t.Fatalf("expected screenPatchConfirm, got %d", app.screen)
+	}
+	m, _ = app.Update(confirmResultMsg{confirmed: true})
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching, got %d", app.screen)
+	}
+	// Set up the patch model with runID > 0 (simulating start()) but before
+	// patchPreflightMsg has been processed.
+	app.patch.runID = 1
+	app.patch.fonts = []string{"/some/font.ttf"}
+	app.patch.current = 0
+	app.patch.script = "test-script.pscrt"
+	app.patch.running = true
+	app.patch.done = false
+	app.patch.failed = false
+	app.patchQuit = false
+	// Press ctrl+c BEFORE patchPreflightMsg
+	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	app = m.(AppModel)
+	// Should still be on screenPatching
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching after ctrl+c before preflight, got %d", app.screen)
+	}
+	// patchQuit should be true
+	if !app.patchQuit {
+		t.Fatalf("expected patchQuit true after ctrl+c before preflight, got %v", app.patchQuit)
+	}
+	// The patch model should have cancelling=true and running=false
+	if !app.patch.cancelling {
+		t.Fatalf("expected patch.cancelling=true after ctrl+c before preflight, got %v", app.patch.cancelling)
+	}
+	if app.patch.running {
+		t.Fatalf("expected patch.running=false after ctrl+c before preflight, got %v", app.patch.running)
+	}
+	// Status should reflect cancellation
+	if app.patch.status != "Cancelling..." {
+		t.Fatalf("expected status 'Cancelling...', got '%s'", app.patch.status)
+	}
+}
+
+// TestEscAfterCompletion tests that pressing Esc after patch completion (done=true)
+// navigates back to the menu, whereas Enter also navigates back.
+// Previously only Enter was tested for completion navigation.
+func TestEscAfterCompletion(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(dir+"/font-patcher", []byte("#!/bin/sh\necho done\n"), 0o755)
+	t.Setenv("MUX_NF_PATCH_DIR", dir)
+	app := newTestApp()
+	// Start patch flow
+	m, _ := app.Update(menuSelectedMsg{action: ActionPatch})
+	app = m.(AppModel)
+	if app.screen != screenPatchConfirm {
+		t.Fatalf("expected screenPatchConfirm, got %d", app.screen)
+	}
+	m, _ = app.Update(confirmResultMsg{confirmed: true})
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching, got %d", app.screen)
+	}
+	// Simulate patch completion (all fonts done)
+	doneMsg := patchFontDoneMsg{RunID: app.patch.runID, Index: 0, Produced: "", Err: nil}
+	m, _ = app.Update(doneMsg)
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching after done msg, got %d", app.screen)
+	}
+	if !app.patch.done {
+		t.Fatalf("expected patch done after done msg, got %v", app.patch.done)
+	}
+	// Press Esc - should navigate back to menu (same as Enter)
+	m, _ = app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	app = m.(AppModel)
+	if app.screen != screenMenu {
+		t.Fatalf("expected screenMenu after Esc when done, got %d", app.screen)
+	}
+	// Also verify Enter still works for navigation back
+	app2 := newTestApp()
+	m2, _ := app2.Update(menuSelectedMsg{action: ActionPatch})
+	app2 = m2.(AppModel)
+	m2, _ = app2.Update(confirmResultMsg{confirmed: true})
+	app2 = m2.(AppModel)
+	doneMsg2 := patchFontDoneMsg{RunID: app2.patch.runID, Index: 0, Produced: "", Err: nil}
+	m2, _ = app2.Update(doneMsg2)
+	app2 = m2.(AppModel)
+	m2, _ = app2.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app2 = m2.(AppModel)
+	if app2.screen != screenMenu {
+		t.Fatalf("expected screenMenu after Enter when done, got %d", app2.screen)
+	}
+}
+
+// TestQuitMsgType asserts that the cmd returned from Update on screenPatching
+// after patch completion is tea.Quit (not just non-nil).
+func TestQuitMsgType(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(dir+"/font-patcher", []byte("#!/bin/sh\necho done\n"), 0o755)
+	t.Setenv("MUX_NF_PATCH_DIR", dir)
+	app := newTestApp()
+	// Start patch flow
+	m, _ := app.Update(menuSelectedMsg{action: ActionPatch})
+	app = m.(AppModel)
+	if app.screen != screenPatchConfirm {
+		t.Fatalf("expected screenPatchConfirm, got %d", app.screen)
+	}
+	m, _ = app.Update(confirmResultMsg{confirmed: true})
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching, got %d", app.screen)
+	}
+	// Simulate patch done
+	doneMsg := patchFontDoneMsg{RunID: app.patch.runID, Index: 0, Produced: "", Err: nil}
+	m, _ = app.Update(doneMsg)
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching after done msg, got %d", app.screen)
+	}
+	if !app.patch.done {
+		t.Fatalf("expected patch done after done msg, got %v", app.patch.done)
+	}
+	// Press ctrl+c - should return tea.Quit cmd
+	m, cmd := app.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	app = m.(AppModel)
+	if cmd == nil {
+		t.Fatal("expected non-nil cmd after ctrl+c when done")
+	}
+	// Verify the cmd type is tea.Quit
+	_, ok := cmd().(tea.QuitMsg)
+	if !ok {
+		t.Fatalf("expected cmd to produce tea.QuitMsg, got %T", cmd())
+	}
+}
+
+// TestPatchPreflightDispatchedThroughAppModel tests that patchPreflightMsg is
+// properly dispatched through AppModel.Update instead of being discarded with
+// `res := cmd(); _ = res`. Verifies the message type is received and the model
+// state is updated correctly.
+func TestPatchPreflightDispatchedThroughAppModel(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(dir+"/font-patcher", []byte("#!/bin/sh\necho done\n"), 0o755)
+	t.Setenv("MUX_NF_PATCH_DIR", dir)
+	app := newTestApp()
+	// Start patch flow: menu -> confirm -> patching -> preflight
+	m, _ := app.Update(menuSelectedMsg{action: ActionPatch})
+	app = m.(AppModel)
+	if app.screen != screenPatchConfirm {
+		t.Fatalf("expected screenPatchConfirm, got %d", app.screen)
+	}
+	// Confirm to start patching
+	m, cmd := app.Update(confirmResultMsg{confirmed: true})
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching after confirm, got %d", app.screen)
+	}
+	if cmd == nil {
+		t.Fatal("expected non-nil cmd after confirming patch")
+	}
+	// Execute the cmd to get patchPreflightMsg - this should be dispatched
+	// through AppModel.Update, not discarded
+	res := cmd()
+	// Verify it's a patchPreflightMsg
+	_, ok := res.(patchPreflightMsg)
+	if !ok {
+		t.Fatalf("expected patchPreflightMsg from cmd, got %T", res)
+	}
+	// Process the patchPreflightMsg through AppModel.Update to update model state
+	m, _ = app.Update(res)
+	app = m.(AppModel)
+	// Verify the model was updated - the patch model should have been started
+	// and have runID > 0 from the preflight. Script/fonts may be set depending
+	// on the patch environment, but runID > 0 is guaranteed.
+	if app.patch.runID == 0 {
+		t.Fatalf("expected runID > 0 after preflight start, got %d", app.patch.runID)
+	}
+}
+
+// TestPatchPreflightWithErrAndCancelling tests that a preflight message carrying
+// both Err != nil and cancelling results in the cancellation taking terminal path
+// (status "Cancelled.", done=true), per the patchPreflightMsg handler logic.
+func TestPatchPreflightWithErrAndCancelling(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(dir+"/font-patcher", []byte("#!/bin/sh\necho done\n"), 0o755)
+	t.Setenv("MUX_NF_PATCH_DIR", dir)
+	app := newTestApp()
+	// Start patch flow: menu -> confirm -> patching -> preflight with error
+	m, _ := app.Update(menuSelectedMsg{action: ActionPatch})
+	app = m.(AppModel)
+	if app.screen != screenPatchConfirm {
+		t.Fatalf("expected screenPatchConfirm, got %d", app.screen)
+	}
+	m, _ = app.Update(confirmResultMsg{confirmed: true})
+	app = m.(AppModel)
+	if app.screen != screenPatching {
+		t.Fatalf("expected screenPatching, got %d", app.screen)
+	}
+	// Set up the patch model with cancelling=true and an error in preflight
+	app.patch.runID = 1
+	app.patch.fonts = []string{"/some/font.ttf"}
+	app.patch.current = 0
+	app.patch.script = "test-script.pscrt"
+	app.patch.running = true
+	app.patch.cancelling = true
+	// Feed patchPreflightMsg with both cancelling=true and Err != nil
+	preflightMsg := patchPreflightMsg{RunID: 1, Script: "", Err: fmt.Errorf("font-patcher script not found")}
+	m, _ = app.Update(preflightMsg)
+	app = m.(AppModel)
+	// Cancellation should take terminal path: status "Cancelled.", done=true
+	if app.patch.done != true {
+		t.Fatalf("expected done=true after preflight with Err and cancelling, got %v", app.patch.done)
+	}
+	if app.patch.status != "Cancelled." {
+		t.Fatalf("expected status 'Cancelled.', got '%s'", app.patch.status)
+	}
+	if app.patch.failed != false {
+		t.Fatalf("expected failed=false after preflight with Err and cancelling, got %v", app.patch.failed)
+	}
 }
 
 func TestViewOnScreenPatchingContainsPatchingFonts(t *testing.T) {

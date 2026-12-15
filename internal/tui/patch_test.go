@@ -513,8 +513,8 @@ func TestPatchModelUpdateEscCancelling(t *testing.T) {
 	m.running = true
 
 	// Set up a real spy for the cancel func so we can verify it is invoked.
-	called := false
-	m.cancel = func() { called = true }
+	cancelCount := 0
+	m.cancel = func() { cancelCount++ }
 
 	// Simulate Esc press
 	escMsg := tea.KeyMsg{Type: tea.KeyEsc}
@@ -526,7 +526,7 @@ func TestPatchModelUpdateEscCancelling(t *testing.T) {
 	if m.running != false {
 		t.Fatalf("expected running=false after Esc/stop, got %v", m.running)
 	}
-	if !called {
+	if cancelCount == 0 {
 		t.Fatal("expected cancel func to be called after Esc")
 	}
 }
@@ -590,6 +590,125 @@ func TestPatchModelCleanupAfterFailure(t *testing.T) {
 	// Assert os.Stat returns not-exist error after cleanup on failure.
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("expected os.Stat(dir) to return not-exist error after failure+cleanup, got %v", err)
+	}
+}
+
+// TestPatchModelUpdateCtrlCCancelling tests that ctrl+c sets cancelling and stops
+// the model, and that the cancel func is actually invoked, when running=true.
+func TestPatchModelUpdateCtrlCCancelling(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+	m.running = true
+
+	// Set up a spy for the cancel func using a counter so Go 1.27+ recognizes it as used.
+	cancelCount := 0
+	m.cancel = func() { cancelCount++ }
+
+	// Simulate ctrl+c press
+	ctrlcMsg := tea.KeyMsg{Type: tea.KeyCtrlC}
+	m, _ = m.Update(ctrlcMsg)
+
+	if m.cancelling != true {
+		t.Fatalf("expected cancelling=true after ctrl+c, got %v", m.cancelling)
+	}
+	if m.running != false {
+		t.Fatalf("expected running=false after ctrl+c/stop, got %v", m.running)
+	}
+	if cancelCount != 1 {
+		t.Fatalf("expected cancel func to be called once, got %d calls", cancelCount)
+	}
+}
+
+// TestPatchModelUpdateCtrlCBeforePreflight tests that pressing ctrl+c on the
+// patch model BEFORE feeding patchPreflightMsg sets cancelling and the model
+// is in a cancellable state; feeding patchPreflightMsg afterwards results in
+// status "Cancelled." and done=true.
+func TestPatchModelUpdateCtrlCBeforePreflight(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+	m.running = true
+
+	// Set up a spy for the cancel func using a counter
+	cancelCount := 0
+	m.cancel = func() { cancelCount++ }
+
+	// Simulate ctrl+c press BEFORE patchPreflightMsg
+	ctrlcMsg := tea.KeyMsg{Type: tea.KeyCtrlC}
+	m, _ = m.Update(ctrlcMsg)
+
+	if m.cancelling != true {
+		t.Fatalf("expected cancelling=true after ctrl+c before preflight, got %v", m.cancelling)
+	}
+	if m.running != false {
+		t.Fatalf("expected running=false after ctrl+c before preflight, got %v", m.running)
+	}
+	if cancelCount == 0 {
+		t.Fatal("expected cancel func to be called after ctrl+c before preflight")
+	}
+
+	// Now feed patchPreflightMsg — since cancelling is true, status should be "Cancelled."
+	preflightMsg := patchPreflightMsg{RunID: 1, Script: "test-script", Err: nil}
+	m, _ = m.Update(preflightMsg)
+
+	if m.done != true {
+		t.Fatalf("expected done=true after cancel+preflight, got %v", m.done)
+	}
+	if m.status != "Cancelled." {
+		t.Fatalf("expected status 'Cancelled.', got '%s'", m.status)
+	}
+	if m.failed != false {
+		t.Fatalf("expected failed=false after cancel+preflight, got %v", m.failed)
+	}
+}
+
+// TestPatchModelUpdateCtrlCBeforePreflightWithErr tests that a preflight message
+// carrying both Err != nil and cancelling results in status "Cancelled." (cancellation
+// takes priority over the error) and done=true.
+func TestPatchModelUpdateCtrlCBeforePreflightWithErr(t *testing.T) {
+	cfg := platform.Config{Platform: platform.Linux}
+	m := newPatchModel(cfg, 80, 24)
+
+	m.runID = 1
+	m.fonts = []string{"/some/font.ttf"}
+	m.current = 0
+	m.script = "test-script.pscrt"
+	m.running = true
+
+	// Set up a spy for the cancel func using a counter
+	cancelCount := 0
+	m.cancel = func() { cancelCount++ }
+
+	// Simulate ctrl+c press BEFORE patchPreflightMsg
+	ctrlcMsg := tea.KeyMsg{Type: tea.KeyCtrlC}
+	m, _ = m.Update(ctrlcMsg)
+
+	if m.cancelling != true {
+		t.Fatalf("expected cancelling=true after ctrl+c before preflight, got %v", m.cancelling)
+	}
+
+	// Now feed patchPreflightMsg with an error — since cancelling is true,
+	// the cancellation takes terminal path immediately (per patchPreflightMsg handler).
+	preflightMsg := patchPreflightMsg{RunID: 1, Script: "", Err: fmt.Errorf("font-patcher not found")}
+	m, _ = m.Update(preflightMsg)
+
+	if m.done != true {
+		t.Fatalf("expected done=true after cancel+preflight-with-Err, got %v", m.done)
+	}
+	if m.status != "Cancelled." {
+		t.Fatalf("expected status 'Cancelled.', got '%s'", m.status)
+	}
+	if m.failed != false {
+		t.Fatalf("expected failed=false after cancel+preflight-with-Err, got %v", m.failed)
 	}
 }
 
