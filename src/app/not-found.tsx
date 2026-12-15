@@ -1,4 +1,7 @@
+'use client';
+
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { PageShell } from '@/components/site-chrome';
 import { t } from '@/lib/i18n';
 
@@ -6,6 +9,7 @@ const commandLink =
   'group flex w-fit items-center gap-2 rounded font-mono text-sm text-foreground outline-none transition-colors hover:text-tn-cyan focus-visible:ring-3 focus-visible:ring-ring';
 
 export default function NotFound() {
+  const pathname = usePathname() || '/';
   return (
     <PageShell mainClassName="page-enter relative z-10 flex flex-1 items-center justify-center px-4 py-16 sm:px-6">
       <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-white/10 bg-black/60 shadow-2xl sm:rounded-3xl">
@@ -19,7 +23,7 @@ export default function NotFound() {
         </div>
         <div className="p-6 font-mono text-sm leading-relaxed sm:p-8">
           <p>
-            <span className="text-tn-green">$</span> mux-nf open /this-page
+            <span className="text-tn-green">$</span> mux-nf open {pathname}
           </p>
           <p className="mt-2 text-tn-orange">{t.notFoundTitle}</p>
           <p className="mt-2 text-muted-foreground">{t.notFoundDesc}</p>
