@@ -205,6 +205,23 @@ Termux's `fontforge` build currently lacks Python support, so the bundled patche
    apt update && apt install -y fontforge python3-fontforge
    ```
 
+   If `apt update` fails inside the container with `Temporary failure resolving 'deb.debian.org'` (DNS over UDP from the container can be blocked by the network), first try setting a reachable resolver inside the container:
+
+   ```sh
+   printf 'nameserver 1.1.1.1\n' > /etc/resolv.conf
+   ```
+
+   If resolution still fails (UDP/53 blocked), resolve the host on Termux and add it to the container's `/etc/hosts`, then retry (TCP from the container still works even when DNS is blocked):
+
+   ```sh
+   # in Termux:
+   curl -s -w 'IP:%{remote_ip}' https://deb.debian.org | tail -1
+   # inside the container (use the IP printed above):
+   echo "<ip> deb.debian.org" >> /etc/hosts
+   echo "<security-ip> security.debian.org" >> /etc/hosts
+   apt-get update
+   ```
+
 3. Run the patcher against a font file that is reachable from the container. Termux storage is available inside `proot-distro` (after `termux-setup-storage`, under `/sdcard`), or you can copy the font into your Termux home, which `proot-distro` shares. Write the patched output to a directory you can read from Termux:
 
    ```sh
@@ -214,6 +231,8 @@ Termux's `fontforge` build currently lacks Python support, so the bundled patche
    Use the patch script tree shipped in this repository (`patch/`) or point `MUX_NF_PATCH_DIR` at a directory that contains `font-patcher` and its `src/`/`bin/` data.
 
 4. Exit the container (`exit`), then install the patched `.ttf` with Mux-NF, or copy it to `~/.termux/font.ttf` and run `termux-reload-settings`.
+
+This method was verified on Termux (Android) by patching a font with the bundled script.
 
 Note: the container is a full glibc Debian userspace (several hundred MB). Patching on a desktop machine and copying the resulting `.ttf` to Termux also works.
 
