@@ -114,6 +114,24 @@ go vet ./...`}</CodeBlock>
 proot-distro install debian
 proot-distro login debian
 apt update && apt install -y fontforge python3-fontforge`}</CodeBlock>
+        <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+          If <Code>apt update</Code> fails inside the container with{' '}
+          <Code>Temporary failure resolving &apos;deb.debian.org&apos;</Code>{' '}
+          (DNS over UDP from the container can be blocked by the network), first
+          try setting a reachable resolver inside the container:
+        </p>
+        <CodeBlock>{`printf 'nameserver 1.1.1.1\\n' > /etc/resolv.conf`}</CodeBlock>
+        <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+          If resolution still fails (UDP/53 blocked), resolve the host on Termux
+          and add it to the container&apos;s <Code>/etc/hosts</Code>, then retry
+          (TCP from the container still works even when DNS is blocked):
+        </p>
+        <CodeBlock>{`# in Termux:
+curl -s -w 'IP:%{remote_ip}' https://deb.debian.org | tail -1
+# inside the container (use the IP printed above):
+echo "<ip> deb.debian.org" >> /etc/hosts
+echo "<security-ip> security.debian.org" >> /etc/hosts
+apt-get update`}</CodeBlock>
         <p className="mt-4 mb-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
           Inside the container, make the font file reachable (for example via{' '}
           <Code>/sdcard</Code> after <Code>termux-setup-storage</Code>) and
@@ -125,8 +143,9 @@ apt update && apt install -y fontforge python3-fontforge`}</CodeBlock>
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
           Exit the container, then install the patched <Code>.ttf</Code> with
           Mux-NF (or copy it to <Code>~/.termux/font.ttf</Code> and run{' '}
-          <Code>termux-reload-settings</Code>). The container is several hundred
-          MB.
+          <Code>termux-reload-settings</Code>). This method was verified on
+          Termux (Android) by patching a font with the bundled script. The
+          container is several hundred MB.
         </p>
       </section>
 
