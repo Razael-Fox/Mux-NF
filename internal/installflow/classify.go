@@ -114,7 +114,17 @@ func isConnectivityError(err error) bool {
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) {
-		return true
+		// Do not treat syscall.Errno as connectivity via the net.Error shortcut.
+		// The explicit errno list below covers real connectivity errnos (ECONNREFUSED,
+		// ECONNRESET, ENETUNREACH, EHOSTUNREACH, ETIMEDOUT). syscall.Errno values
+		// such as ENOENT/EACCES satisfy net.Error via Timeout()/Temporary() and must
+		// not be treated as connectivity here — they fall through to the explicit list
+		// below and correctly classify as KindError.
+		if _, ok := netErr.(syscall.Errno); ok {
+			// fall through to explicit errno list
+		} else {
+			return true
+		}
 	}
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {
