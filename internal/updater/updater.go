@@ -76,10 +76,12 @@ func (r Result) UpdateAvailable() bool {
 }
 
 type releaseResponse struct {
-	TagName    string `json:"tag_name"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
-	Assets     []struct {
+	TagName     string `json:"tag_name"`
+	Draft       bool   `json:"draft"`
+	Prerelease  bool   `json:"prerelease"`
+	PublishedAt string `json:"published_at"`
+	CreatedAt   string `json:"created_at"`
+	Assets      []struct {
 		Name               string `json:"name"`
 		BrowserDownloadURL string `json:"browser_download_url"`
 		Size               int64  `json:"size"`
@@ -126,12 +128,11 @@ func Latest(ctx context.Context, prerelease bool) (Release, error) {
 		if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 			return Release{}, fmt.Errorf("invalid release response: %w", err)
 		}
-		for _, data := range list {
-			if data.Prerelease && !data.Draft {
-				return toRelease(data)
-			}
+		best := newestPrerelease(list)
+		if best == nil {
+			return Release{}, fmt.Errorf("no pre-release is available for %s", Repo)
 		}
-		return Release{}, fmt.Errorf("no pre-release is available for %s", Repo)
+		return toRelease(*best)
 	}
 
 	var data releaseResponse
@@ -139,6 +140,43 @@ func Latest(ctx context.Context, prerelease bool) (Release, error) {
 		return Release{}, fmt.Errorf("invalid release response: %w", err)
 	}
 	return toRelease(data)
+}
+
+// newestPrerelease picks the newest non-draft pre-release. The GitHub list
+// order is not trusted (observed: an older beta returned first), so rank by
+// semver core first, then publication time for same-core beta builds.
+func newestPrerelease(list []releaseResponse) *releaseResponse {
+	var best *releaseResponse
+	for i := range list {
+		data := &list[i]
+		if !data.Prerelease || data.Draft {
+			continue
+		}
+		if best == nil || prereleaseNewer(data, best) {
+			best = data
+		}
+	}
+	return best
+}
+
+func prereleaseNewer(a, b *releaseResponse) bool {
+	as, aok := parseSemver(a.TagName)
+	bs, bok := parseSemver(b.TagName)
+	if aok && bok {
+		if c := compareCore(as, bs); c != 0 {
+			return c > 0
+		}
+	}
+	return publishedAt(a).After(publishedAt(b))
+}
+
+func publishedAt(data *releaseResponse) time.Time {
+	for _, raw := range []string{data.PublishedAt, data.CreatedAt} {
+		if t, err := time.Parse(time.RFC3339, raw); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
 }
 
 func toRelease(data releaseResponse) (Release, error) {

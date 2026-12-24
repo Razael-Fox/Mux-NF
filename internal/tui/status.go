@@ -1,16 +1,11 @@
 package tui
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"net"
-	"os"
 	"strings"
-	"syscall"
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/Razael-Fox/Mux-NF/internal/installflow"
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
 )
 
@@ -31,118 +26,82 @@ func (k statusKind) animates() bool {
 	return k != statusInfo
 }
 
-const (
-	// diskSafetyMargin is kept free on top of the archive size so extraction and
-	// temporary files do not immediately fill the device.
-	diskSafetyMargin = 32 << 20
-	// minAvailableMemory aborts before processing when the OS reports less
-	// memory than this, instead of risking an OOM kill with no explanation.
-	minAvailableMemory = 32 << 20
-)
-
-// OS resource probes, overridable in tests.
+// OS resource probes, overridable in tests. syncProbes mirrors them into
+// installflow, which owns the shared preflight/classify logic.
 var (
 	freeDiskBytes        = platform.FreeDiskBytes
 	availableMemoryBytes = platform.AvailableMemoryBytes
 )
 
+func syncProbes() {
+	installflow.FreeDiskBytes = freeDiskBytes
+	installflow.AvailableMemoryBytes = availableMemoryBytes
+}
+
+// failureKindToStatus maps a shared installflow failure kind onto the TUI
+// status kind used for rendering.
+func failureKindToStatus(kind installflow.FailureKind) statusKind {
+	switch kind {
+	case installflow.KindDiskFull:
+		return statusDiskFull
+	case installflow.KindMemory:
+		return statusMemory
+	case installflow.KindOffline:
+		return statusOffline
+	default:
+		return statusError
+	}
+}
+
 // classifyFailure maps a download/install error to a status state and a clear,
 // user-facing explanation. The message always says what went wrong and, for
 // offline/disk/memory cases, why.
 func classifyFailure(err error) (statusKind, string) {
-	switch {
-	case err == nil:
+	f := installflow.ClassifyFailure(err)
+	if f == nil {
 		return statusInfo, ""
-	case errors.Is(err, syscall.ENOSPC):
-		return statusDiskFull, "Disk full — no space left; free up space and retry"
-	case errors.Is(err, syscall.ENOMEM):
-		return statusMemory, "Low memory — system out of RAM; close other apps and retry"
-	case isConnectivityError(err):
-		return statusOffline, "Offline — cannot reach GitHub; check your connection and retry"
-	default:
-		reason := strings.TrimSpace(err.Error())
-		if reason == "" {
-			reason = "unknown error"
-		}
-		return statusError, "Error — " + reason
 	}
+	return failureKindToStatus(f.Kind), f.Msg
+}
+
+// failureStatus maps a classified installflow failure onto a status kind and
+// message for event emission.
+func failureStatus(err error) (statusKind, string) {
+	if f, ok := err.(*installflow.Failure); ok && f != nil {
+		return failureKindToStatus(f.Kind), f.Msg
+	}
+	return classifyFailure(err)
 }
 
 // isConnectivityError reports whether err looks like a network problem rather
 // than a bug or a bad archive.
 func isConnectivityError(err error) bool {
-	if errors.Is(err, context.Canceled) {
-		return false
-	}
-	if errors.Is(err, os.ErrDeadlineExceeded) {
-		return true
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) {
-		return true
-	}
-	var dnsErr *net.DNSError
-	if errors.As(err, &dnsErr) {
-		return true
-	}
-	for _, target := range []error{
-		syscall.ECONNREFUSED,
-		syscall.ECONNRESET,
-		syscall.ENETUNREACH,
-		syscall.EHOSTUNREACH,
-		syscall.ETIMEDOUT,
-	} {
-		if errors.Is(err, target) {
-			return true
-		}
-	}
-	return false
+	return installflow.IsConnectivityError(err)
 }
 
 // diskSpaceFailure returns a clear message when the download cache filesystem
 // does not have room for the archive plus a safety margin.
 func diskSpaceFailure(dir string, archiveSize int64) (string, bool) {
-	if archiveSize <= 0 {
-		return "", false
+	syncProbes()
+	if f := installflow.DiskSpaceFailure(dir, archiveSize); f != nil {
+		return f.Msg, true
 	}
-	free, err := freeDiskBytes(dir)
-	if err != nil {
-		return "", false
-	}
-	required := uint64(archiveSize) + diskSafetyMargin
-	if free >= required {
-		return "", false
-	}
-	return fmt.Sprintf("Disk full — free up space and retry (need %s, only %s free)",
-		humanBytes(required), humanBytes(free)), true
+	return "", false
 }
 
 // memoryPressureFailure returns a clear message when the OS reports too little
 // available RAM to continue safely.
 func memoryPressureFailure() (string, bool) {
-	available, err := availableMemoryBytes()
-	if err != nil {
-		return "", false
+	syncProbes()
+	if f := installflow.MemoryPressureFailure(); f != nil {
+		return f.Msg, true
 	}
-	if available >= minAvailableMemory {
-		return "", false
-	}
-	return fmt.Sprintf("Low memory — close other apps and retry (only %s RAM available)",
-		humanBytes(available)), true
+	return "", false
 }
 
 // humanBytes formats a byte count for the status line.
 func humanBytes(n uint64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := uint64(unit), 0
-	for v := n / unit; v >= unit; v /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+	return installflow.HumanBytes(n)
 }
 
 // statusKindFromStatus infers a status kind from the message text for events

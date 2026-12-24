@@ -14,6 +14,9 @@ Thumbs.db
 # Test Files
 test_*.sh
 
+# Swarm state
+.swarm/
+
 # Go build artifacts
 mux-nf
 mux-nf-*

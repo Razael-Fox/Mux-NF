@@ -36,13 +36,14 @@ Welcome to the Mux-NF project. You are an AI Coding Agent assisting with the dev
 - Version numbers and release tags are append-only; never delete/rewrite a tag to reuse a version.
 - Release changelogs are auto-generated from commit messages with commit-hash links; keep commit messages clear and descriptive.
 
-### Version bumping policy (Option B)
+### Version bumping policy (Option B): one bump per release cycle
 
-- **Option B: bump once per change, not per commit.** After a stable `vX.Y.Z` on `main`, `VERSION` must never be `X.Y.Z` again.
-- On a work branch (e.g. `v2`), **set `VERSION` once** (and keep `main.Version` in sync) to the next **unused** semver number *before starting* the change; **do not re-bump it for every commit** on that branch. Keep the version **unchanged** across all commits until you merge.
-- Choose the bump: **PATCH** `X.Y.(Z+1)`, **MINOR** `X.(Y+1).0`, **MAJOR** `(X+1).0.0` (rules above).
-- **Work-branch pushes** produce pre-releases `vX.Y.Z-beta.<sha>`; uniqueness comes from `<sha>`, not extra version bumps; pre-releases are not *latest*. **On merge to `main`** with `VERSION=X.Y.Z`, stable `vX.Y.Z` is produced; **don't bump again** until the next change.
-- Never delete/rewrite/reuse a tag or recreate a stable release; if a number is already used, move up to the next free one. `VERSION` change is a clear, separate commit (`chore: bump version to X.Y.Z`).
+- **One bump per release cycle — not per change, feature, fix, or commit.** A release cycle is the span between two stable releases on `main`. The number counts *releases*, not the changes inside one: 19 bug fixes shipped together = a single **PATCH** bump (`2.5.19` would mean 19 separate releases); 5 (or 50) new features shipped together = a single **MINOR** bump. Adding more features/fixes mid-cycle never bumps again.
+- **Branching:** `main` is release-only — no direct feature commits there, only merges from `beta` (plus hotfix branches cut from a stable tag, cherry-picked back to `beta`). `beta` is the development branch; keep cycles short and merge to `main` as soon as the cycle is releasable instead of accumulating changes (and version numbers) on `beta`.
+- **Automatic agent behavior:** when starting work on `beta`, compare `VERSION` with the last stable tag on `main`. If they are equal, a new cycle is starting: set `VERSION` **once** (in its own `chore: bump version to X.Y.Z` commit, `main.Version` in sync) to the next unused number. If `VERSION` is already ahead of the last stable tag, the cycle is in progress: **never bump again**, no matter what is added. After a stable `vX.Y.Z` on `main`, `VERSION` must never be `X.Y.Z` again within that cycle's successor — the next cycle bumps exactly once.
+- Choose the bump from the **whole cycle** versus the last stable: **PATCH** `X.Y.(Z+1)` for fixes only, **MINOR** `X.(Y+1).0` if the cycle contains compatible new features, **MAJOR** `(X+1).0.0` for breaking changes. If the cycle's scope changes kind mid-cycle (e.g. features join a patch cycle), adjust the target number once before merging — still a single number for the cycle, since no stable tag exists for it yet.
+- **Work-branch pushes** produce pre-releases `vX.Y.Z-beta.<sha>`; uniqueness comes from `<sha>`, not extra version bumps; pre-releases are not *latest*. **On merge to `main`** with `VERSION=X.Y.Z`, stable `vX.Y.Z` is produced. **Don't bump again** until the next release cycle starts.
+- Never delete/rewrite/reuse a tag or recreate a stable release; if a number is already used, move up to the next free one.
 - There is a `bump-version` skill (`.agents/skills/bump-version`) that applies this policy; use it when bumping/releasing.
 
 

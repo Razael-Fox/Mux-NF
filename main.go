@@ -19,9 +19,9 @@ import (
 
 	"github.com/Razael-Fox/Mux-NF/internal/backup"
 	"github.com/Razael-Fox/Mux-NF/internal/config"
-	"github.com/Razael-Fox/Mux-NF/internal/downloader"
 	"github.com/Razael-Fox/Mux-NF/internal/github"
 	"github.com/Razael-Fox/Mux-NF/internal/installer"
+	"github.com/Razael-Fox/Mux-NF/internal/installflow"
 	"github.com/Razael-Fox/Mux-NF/internal/logger"
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
 	"github.com/Razael-Fox/Mux-NF/internal/tui"
@@ -29,7 +29,7 @@ import (
 )
 
 // Version is the application version (can be overridden via -ldflags "-X main.Version=...").
-var Version = "2.5.0"
+var Version = "2.6.0"
 
 type cliArgs struct {
 	fonts       []string
@@ -360,30 +360,45 @@ func runHeadlessInstall(cfg platform.Config, requested []string) int {
 		fmt.Printf("[%d/%d] Processing: %s\n", i+1, len(matches), font.Name)
 		zipPath := filepath.Join(cfg.CacheDir, font.Name)
 
-		if _, err := os.Stat(zipPath); os.IsNotExist(err) {
-			fmt.Printf("Downloading %s...\n", font.Name)
-			lastPct := -1
-			err := downloader.Download(context.Background(), font.DownloadURL, zipPath, func(_, _ int64, ratio float64) {
-				pct := int(math.Round(ratio * 100))
-				if pct != lastPct {
-					fmt.Printf("\rProgress: %d%%", pct)
-					lastPct = pct
-				}
-			})
-			fmt.Println()
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Failed to download %s: %v\n", font.Name, err)
-				logger.Write(cfg.LogFile, fmt.Sprintf("Failed to download %s: %v", font.Name, err))
-				hasFailure = true
-				continue
+		lastPct := -1
+		downloadStarted := false
+		dlCtx, dlCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		cached, err := installflow.EnsureCached(dlCtx, cfg, font, func(_, _ int64, ratio float64) {
+			if !downloadStarted {
+				downloadStarted = true
+				fmt.Printf("Downloading %s...\n", font.Name)
 			}
-			logger.Write(cfg.LogFile, fmt.Sprintf("Downloaded %s successfully.", font.Name))
-		} else {
+			pct := int(math.Round(ratio * 100))
+			if pct != lastPct {
+				fmt.Printf("\rProgress: %d%%", pct)
+				lastPct = pct
+			}
+		})
+		dlCancel()
+		if downloadStarted {
+			fmt.Println()
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to download %s: %v\n", font.Name, err)
+			logger.Write(cfg.LogFile, fmt.Sprintf("Failed to download %s: %v", font.Name, err))
+			hasFailure = true
+			continue
+		}
+		if cached {
 			fmt.Println("Using cached zip file.")
+		} else {
+			logger.Write(cfg.LogFile, fmt.Sprintf("Downloaded %s successfully.", font.Name))
+		}
+
+		if err := installflow.CheckExtractMemory(context.Background()); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to install %s: %v\n", font.Name, err)
+			logger.Write(cfg.LogFile, fmt.Sprintf("Low memory before installing %s: %v", font.Name, err))
+			hasFailure = true
+			continue
 		}
 
 		fmt.Println("Installing...")
-		if err := installer.Install(zipPath, cfg); err != nil {
+		if err := installflow.InstallCached(zipPath, "", cfg, nil); err != nil {
 			fmt.Fprintf(os.Stderr, "Failed to install %s: %v\n", font.Name, err)
 			logger.Write(cfg.LogFile, fmt.Sprintf("Failed to install %s: %v", font.Name, err))
 			hasFailure = true
@@ -734,6 +749,7 @@ func runUpdate(cfg platform.Config, apply bool) int {
 }
 
 func main() {
+	tui.ApplyColorEnv()
 	cfg := platform.Detect()
 	if err := platform.EnsureDirs(cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to initialize directories: %v\n", err)

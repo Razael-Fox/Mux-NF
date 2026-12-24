@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/Razael-Fox/Mux-NF/internal/downloader"
 	"github.com/Razael-Fox/Mux-NF/internal/github"
 	"github.com/Razael-Fox/Mux-NF/internal/installer"
+	"github.com/Razael-Fox/Mux-NF/internal/installflow"
 	"github.com/Razael-Fox/Mux-NF/internal/logger"
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
 )
@@ -93,6 +95,9 @@ const (
 )
 
 func resultTick() tea.Cmd {
+	if reducedMotion() {
+		return nil
+	}
 	return tea.Tick(resultTickInterval, func(time.Time) tea.Msg { return resultTickMsg{} })
 }
 
@@ -224,61 +229,61 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 		}
 
 		zipPath := filepath.Join(cfg.CacheDir, font.Name)
-		if _, err := os.Stat(zipPath); os.IsNotExist(err) {
-			// Fail fast with a clear reason instead of a cryptic I/O error mid-download.
-			if msg, bad := diskSpaceFailure(cfg.CacheDir, font.Size); bad {
-				logger.Write(cfg.LogFile, fmt.Sprintf("Not enough disk space for %s", font.Name))
-				ch <- processEvent{index: i, state: itemFailed, status: msg, kind: statusDiskFull}
-				continue
-			}
-			if msg, bad := memoryPressureFailure(); bad {
-				logger.Write(cfg.LogFile, fmt.Sprintf("Low memory, skipping %s", font.Name))
-				ch <- processEvent{index: i, state: itemFailed, status: msg, kind: statusMemory}
-				continue
-			}
-
-			ch <- processEvent{
-				index:    i,
-				state:    itemActive,
-				status:   "Downloading...",
-				kind:     statusDownloading,
-				progress: 0,
-			}
-
-			err := downloader.Download(ctx, font.DownloadURL, zipPath, func(_, _ int64, ratio float64) {
-				select {
-				case ch <- processEvent{
+		syncProbes()
+		downloadStarted := false
+		cached, ensureErr := installflow.EnsureCached(ctx, cfg, font, func(_, _ int64, ratio float64) {
+			if !downloadStarted {
+				downloadStarted = true
+				ch <- processEvent{
 					index:    i,
 					state:    itemActive,
 					status:   "Downloading...",
 					kind:     statusDownloading,
-					progress: ratio,
-				}:
-				default:
+					progress: 0,
 				}
-			})
-			if err != nil {
-				if ctx.Err() != nil {
-					return // cancelled by the user; don't report a spurious failure
-				}
-				logger.Write(cfg.LogFile, fmt.Sprintf("Failed to download %s: %v", font.Name, err))
-				kind, msg := classifyFailure(err)
-				ch <- processEvent{
-					index:  i,
-					state:  itemFailed,
-					status: msg,
-					kind:   kind,
-				}
-				continue
 			}
-			logger.Write(cfg.LogFile, fmt.Sprintf("Downloaded %s successfully.", font.Name))
-		} else {
+			select {
+			case ch <- processEvent{
+				index:    i,
+				state:    itemActive,
+				status:   "Downloading...",
+				kind:     statusDownloading,
+				progress: ratio,
+			}:
+			default:
+			}
+		})
+		if ensureErr != nil {
+			if ctx.Err() != nil {
+				return // cancelled by the user; don't report a spurious failure
+			}
+			kind, msg := failureStatus(ensureErr)
+			var failure *installflow.Failure
+			switch {
+			case errors.As(ensureErr, &failure) && failure.Kind == installflow.KindDiskFull:
+				logger.Write(cfg.LogFile, fmt.Sprintf("Not enough disk space for %s", font.Name))
+			case errors.As(ensureErr, &failure) && failure.Kind == installflow.KindMemory:
+				logger.Write(cfg.LogFile, fmt.Sprintf("Low memory, skipping %s", font.Name))
+			default:
+				logger.Write(cfg.LogFile, fmt.Sprintf("Failed to download %s: %v", font.Name, ensureErr))
+			}
+			ch <- processEvent{
+				index:  i,
+				state:  itemFailed,
+				status: msg,
+				kind:   kind,
+			}
+			continue
+		}
+		if cached {
 			ch <- processEvent{
 				index:    i,
 				state:    itemActive,
 				status:   "Using cached archive...",
 				progress: 0.9,
 			}
+		} else {
+			logger.Write(cfg.LogFile, fmt.Sprintf("Downloaded %s successfully.", font.Name))
 		}
 
 		if ctx.Err() != nil {
@@ -287,9 +292,13 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 
 		// Re-check memory right before extraction; archives can decompress far
 		// larger than the downloaded zip.
-		if msg, bad := memoryPressureFailure(); bad {
+		if err := installflow.CheckExtractMemory(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			logger.Write(cfg.LogFile, fmt.Sprintf("Low memory before installing %s", font.Name))
-			ch <- processEvent{index: i, state: itemFailed, status: msg, kind: statusMemory}
+			kind, msg := failureStatus(err)
+			ch <- processEvent{index: i, state: itemFailed, status: msg, kind: kind}
 			continue
 		}
 
@@ -376,7 +385,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 			progress: 0.9,
 		}
 
-		err := installer.InstallSelected(zipPath, entry, cfg, func(name string) {
+		err := installflow.InstallCached(zipPath, entry, cfg, func(name string) {
 			ch <- processEvent{
 				index:     i,
 				state:     itemActive,
@@ -387,7 +396,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 		})
 		if err != nil {
 			logger.Write(cfg.LogFile, fmt.Sprintf("Failed to install %s: %v", font.Name, err))
-			kind, msg := classifyFailure(err)
+			kind, msg := failureStatus(err)
 			ch <- processEvent{
 				index:  i,
 				state:  itemFailed,
@@ -636,7 +645,7 @@ func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) 
 	if key == "/" && !m.choiceSearchActive {
 		m.choiceSearchActive = true
 		m.choiceSearch.Focus()
-		return m, textinput.Blink
+		return m, blinkCmd()
 	}
 
 	if m.choiceSearchActive {
@@ -659,35 +668,41 @@ func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) 
 
 	files := m.filteredChoiceFiles()
 	n := len(files)
-	switch key {
-	case "esc":
+	switch {
+	case isEsc(msg):
 		m.stop()
 		m.choosing = false
 		m.choiceSearchActive = false
 		return m, func() tea.Msg { return backMsg{} }
-	case "up", "k":
+	case isUp(msg):
 		if n > 0 {
 			m.choiceCursor = (m.choiceCursor - 1 + n) % n
 		}
-	case "down", "j":
+	case isDown(msg):
 		if n > 0 {
 			m.choiceCursor = (m.choiceCursor + 1) % n
 		}
-	case "pgup":
+	case key == "pgup":
 		if n > 0 {
 			m.choiceCursor -= m.choicePageSize()
 			if m.choiceCursor < 0 {
 				m.choiceCursor = 0
 			}
 		}
-	case "pgdown":
+	case key == "pgdown":
 		if n > 0 {
 			m.choiceCursor += m.choicePageSize()
 			if m.choiceCursor >= n {
 				m.choiceCursor = n - 1
 			}
 		}
-	case "enter", " ":
+	case isHome(msg):
+		m.choiceCursor = 0
+	case isEnd(msg):
+		if n > 0 {
+			m.choiceCursor = n - 1
+		}
+	case isEnter(msg) || key == " ":
 		if n == 0 {
 			return m, nil // no matching file; cannot select
 		}
@@ -708,15 +723,17 @@ func (m progressModel) handleChoiceKey(msg tea.KeyMsg) (progressModel, tea.Cmd) 
 }
 
 // handleDecisionKey handles install-now-or-later: install now or later.
+// Esc means "Later" — the safe choice, matching confirm dialogs where Esc
+// is the non-destructive default.
 func (m progressModel) handleDecisionKey(msg tea.KeyMsg) (progressModel, tea.Cmd) {
-	switch msg.String() {
-	case "left", "h", "right", "l", "tab", "up", "k", "down", "j":
+	switch {
+	case isToggle(msg):
 		m.decisionCursor = 1 - m.decisionCursor
-	case "y":
+	case msg.String() == "y":
 		return m.sendDecision(true)
-	case "n":
+	case msg.String() == "n", isEsc(msg):
 		return m.sendDecision(false)
-	case "enter", " ":
+	case isEnter(msg) || msg.String() == " ":
 		return m.sendDecision(m.decisionCursor == 0)
 	}
 	return m, nil
@@ -1252,7 +1269,7 @@ func (m progressModel) choiceView() string {
 		countLine := fmt.Sprintf("Showing %d–%d of %d files", start+1, end, total)
 		b.WriteString("  " + StylePrimary.Render(ansi.Truncate(countLine, maxLineW, "…")) + "\n")
 	}
-	b.WriteString("  " + StyleDim.Render(ansi.Truncate("[Enter] Apply • [/] Search • [Esc] Cancel", maxLineW, "…")))
+	b.WriteString(renderHelp("[↑↓] Navigate (k/j) • [Enter] Apply • [/] Search • [Esc] Cancel", m.termWidth))
 
 	return b.String()
 }
@@ -1280,7 +1297,7 @@ func (m progressModel) decisionView() string {
 		later = StyleAccent.Render(" ❯ ") + StyleSecondary.Render("Later")
 	}
 	b.WriteString(fmt.Sprintf("  %s   %s\n\n", now, later))
-	b.WriteString("  " + StyleDim.Render(ansi.Truncate("[←/→] Select • [Enter] Confirm • [Y/N]", maxLineW, "…")))
+	b.WriteString(renderHelp("[←/→] Select • [Enter] Confirm • [Esc] Later • [Y/N]", m.termWidth))
 
 	return b.String()
 }

@@ -126,7 +126,7 @@ func (m *fontListModel) clampScroll() {
 }
 
 func (m fontListModel) Init() tea.Cmd {
-	return textinput.Blink
+	return blinkCmd()
 }
 
 func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
@@ -138,7 +138,7 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 		if key == "/" && !m.searchActive {
 			m.searchActive = true
 			m.search.Focus()
-			return m, textinput.Blink
+			return m, blinkCmd()
 		}
 
 		// Esc while searching closes search + clears filter; Esc otherwise goes back.
@@ -150,11 +150,17 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 			return m, nil
 		}
 
-		switch key {
-		case "esc":
+		// While searching, j/k and Home/End type/move in the field instead
+		// of navigating the list.
+		if m.searchActive && (key == "k" || key == "j" || key == "home" || key == "end") {
+			return m.updateSearch(msg)
+		}
+
+		switch {
+		case isEsc(msg):
 			return m, func() tea.Msg { return backMsg{} }
 
-		case "up":
+		case isUp(msg):
 			n := len(m.filtered)
 			if n > 0 {
 				if m.cursor > 0 {
@@ -166,7 +172,7 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 			}
 			return m, nil
 
-		case "down":
+		case isDown(msg):
 			n := len(m.filtered)
 			if n > 0 {
 				if m.cursor < n-1 {
@@ -178,7 +184,21 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 			}
 			return m, nil
 
-		case "pgup":
+		case isHome(msg):
+			if len(m.filtered) > 0 {
+				m.cursor = 0
+				m.clampScroll()
+			}
+			return m, nil
+
+		case isEnd(msg):
+			if n := len(m.filtered); n > 0 {
+				m.cursor = n - 1
+				m.clampScroll()
+			}
+			return m, nil
+
+		case key == "pgup":
 			if len(m.filtered) > 0 {
 				m.cursor -= m.windowSize
 				if m.cursor < 0 {
@@ -188,7 +208,7 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 			}
 			return m, nil
 
-		case "pgdown":
+		case key == "pgdown":
 			if n := len(m.filtered); n > 0 {
 				m.cursor += m.windowSize
 				if m.cursor >= n {
@@ -198,7 +218,7 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 			}
 			return m, nil
 
-		case " ":
+		case key == " ":
 			if m.multiSelect && len(m.filtered) > 0 {
 				name := m.filtered[m.cursor].Name
 				if m.selected[name] {
@@ -209,7 +229,7 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 				return m, nil
 			}
 
-		case "enter":
+		case isEnter(msg):
 			if m.multiSelect {
 				chosen := make([]github.FontAsset, 0, len(m.selected))
 				for _, f := range m.allFonts {
@@ -237,15 +257,21 @@ func (m fontListModel) Update(msg tea.Msg) (fontListModel, tea.Cmd) {
 
 	// When search is revealed, route typing into it normally.
 	if m.searchActive {
-		prevVal := m.search.Value()
-		var cmd tea.Cmd
-		m.search, cmd = m.search.Update(msg)
-		if m.search.Value() != prevVal {
-			m.applyFilter()
-		}
-		return m, cmd
+		return m.updateSearch(msg)
 	}
 	return m, nil
+}
+
+// updateSearch feeds a keystroke to the search field and re-filters when
+// the query text changes.
+func (m fontListModel) updateSearch(msg tea.Msg) (fontListModel, tea.Cmd) {
+	prevVal := m.search.Value()
+	var cmd tea.Cmd
+	m.search, cmd = m.search.Update(msg)
+	if m.search.Value() != prevVal {
+		m.applyFilter()
+	}
+	return m, cmd
 }
 
 func (m fontListModel) View() string {
@@ -356,19 +382,16 @@ func (m fontListModel) View() string {
 		b.WriteString("  " + StylePrimary.Render(ansi.Truncate(countLine, maxLineW, "…")) + "\n")
 	}
 
-	helpText := "[↑↓] Navigate • [Enter] Select • [/] Search • [Esc] Back"
+	helpText := "[↑↓] Navigate (k/j) • [Enter] Select • [/] Search • [Esc] Back"
 	if m.multiSelect {
 		if len(m.selected) > 0 {
-			helpText = fmt.Sprintf("[Space] Toggle • [Enter] Install %d • [/] Search • [Esc] Back", len(m.selected))
+			helpText = fmt.Sprintf("[↑↓] Navigate (k/j) • [Space] Toggle • [Enter] Install %d • [/] Search • [Esc] Back", len(m.selected))
 		} else {
-			helpText = "[↑↓] Navigate • [Enter] Install • [Space] Mark • [/] Search • [Esc] Back"
+			helpText = "[↑↓] Navigate (k/j) • [Enter] Install • [Space] Mark • [/] Search • [Esc] Back"
 		}
 	}
 	// Wrap (don't truncate) so no navigation key is ever cut off.
-	wrapped := ansi.Wrap(helpText, maxLineW, " ")
-	for _, line := range strings.Split(wrapped, "\n") {
-		b.WriteString("  " + StyleDim.Render(line) + "\n")
-	}
+	b.WriteString(renderHelp(helpText, m.termWidth) + "\n")
 
 	return b.String()
 }

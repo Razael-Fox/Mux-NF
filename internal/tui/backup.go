@@ -70,6 +70,9 @@ type activeFaceDetectedMsg struct {
 type profileMarqueeTickMsg struct{}
 
 func profileMarqueeTick() tea.Cmd {
+	if reducedMotion() {
+		return nil
+	}
 	return tea.Tick(resultTickInterval, func(time.Time) tea.Msg { return profileMarqueeTickMsg{} })
 }
 
@@ -377,12 +380,12 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 			}
 			return m, cmd
 		}
-		switch key {
-		case "/":
+		switch {
+		case key == "/":
 			m.searchOn = true
 			m.search.Focus()
-			return m, textinput.Blink
-		case "esc":
+			return m, blinkCmd()
+		case isEsc(msg):
 			// A confirmed search filter is cancelled first; selections stay.
 			if strings.TrimSpace(m.search.Value()) != "" {
 				m.search.SetValue("")
@@ -390,23 +393,31 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 				return m, m.ensureMarquee()
 			}
 			return m, func() tea.Msg { return backMsg{} }
-		case "up", "k":
+		case isUp(msg):
 			m.cursor--
 			m.clamp()
 			return m, m.ensureMarquee()
-		case "down", "j":
+		case isDown(msg):
 			m.cursor++
 			m.clamp()
 			return m, m.ensureMarquee()
-		case "pgup":
+		case key == "pgup":
 			m.cursor -= m.windowSize()
 			m.clamp()
 			return m, m.ensureMarquee()
-		case "pgdown":
+		case key == "pgdown":
 			m.cursor += m.windowSize()
 			m.clamp()
 			return m, m.ensureMarquee()
-		case " ":
+		case isHome(msg):
+			m.cursor = 0
+			m.clamp()
+			return m, m.ensureMarquee()
+		case isEnd(msg):
+			m.cursor = len(m.filtered) - 1
+			m.clamp()
+			return m, m.ensureMarquee()
+		case key == " ":
 			if len(m.filtered) > 0 {
 				name := m.rows[m.filtered[m.cursor]].name
 				if m.selected[name] {
@@ -415,7 +426,7 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 					m.selected[name] = true
 				}
 			}
-		case "a", "A":
+		case key == "a" || key == "A":
 			// Toggle-select every face in the current filter.
 			allSelected := len(m.filtered) > 0
 			for _, idx := range m.filtered {
@@ -432,7 +443,7 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 					m.selected[name] = true
 				}
 			}
-		case "enter":
+		case isEnter(msg):
 			if len(m.selected) == 0 {
 				m.errMsg = "Select at least one face to back up."
 				if m.mode == flowImport {
@@ -446,7 +457,7 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 				m.step = stepFolder
 				m.folderInput.Focus()
 				m.refreshSuggestions()
-				return m, textinput.Blink
+				return m, blinkCmd()
 			}
 			m.step = stepConfirm
 		}
@@ -538,9 +549,9 @@ func (m profileFlowModel) handleKey(msg tea.KeyMsg) (profileFlowModel, tea.Cmd) 
 				m.status = "Importing..."
 			}
 			if m.mode == flowBackup {
-				return m, tea.Batch(m.spinner.Tick, m.exportCmd())
+				return m, tea.Batch(spinnerTickCmd(m.spinner), m.exportCmd())
 			}
-			return m, tea.Batch(m.spinner.Tick, m.importCmd())
+			return m, tea.Batch(spinnerTickCmd(m.spinner), m.importCmd())
 		}
 		return m, nil
 
@@ -1014,7 +1025,7 @@ func (m profileFlowModel) pickHelp() string {
 	if strings.TrimSpace(m.search.Value()) != "" {
 		esc = "Clear"
 	}
-	return fmt.Sprintf("[↑↓] Navigate • [Space] Toggle • [A] All • [Enter] Continue • [/] Search • [Esc] %s", esc)
+	return fmt.Sprintf("[↑↓] Navigate (k/j) • [Space] Toggle • [A] All • [Enter] Continue • [/] Search • [Esc] %s", esc)
 }
 
 func (m profileFlowModel) confirmView() string {

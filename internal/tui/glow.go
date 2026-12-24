@@ -89,6 +89,9 @@ const blinkPeriodFrames = 8
 type glowTickMsg struct{}
 
 func glowTick() tea.Cmd {
+	if reducedMotion() {
+		return nil
+	}
 	return tea.Tick(glowTickInterval, func(time.Time) tea.Msg {
 		return glowTickMsg{}
 	})

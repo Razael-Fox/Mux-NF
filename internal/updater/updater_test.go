@@ -144,6 +144,44 @@ func TestLatestPrereleaseSkipsStable(t *testing.T) {
 	}
 }
 
+// Regression: the GitHub releases list is not reliably newest-first
+// (observed: v2.6.0-beta.f68a750 returned before newer betas), so Latest
+// must rank pre-releases itself instead of taking the first one.
+func TestLatestPrereleasePicksNewestNotFirst(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{"tag_name": "v2.6.0-beta.f68a750", "prerelease": true, "published_at": "2026-12-11T06:25:24Z"},
+			{"tag_name": "v2.6.0-beta.1929dd3", "prerelease": true, "published_at": "2026-12-11T16:58:36Z"},
+			{"tag_name": "v2.5.0", "prerelease": false, "published_at": "2026-12-11T06:04:52Z"},
+			{"tag_name": "v2.6.0-beta.aab9ad1", "prerelease": true, "published_at": "2026-12-11T16:04:25Z"},
+		})
+	}))
+	defer srv.Close()
+
+	old := apiBase
+	apiBase = srv.URL
+	t.Cleanup(func() { apiBase = old })
+
+	rel, err := Latest(context.Background(), true)
+	if err != nil {
+		t.Fatalf("Latest failed: %v", err)
+	}
+	if rel.Tag != "v2.6.0-beta.1929dd3" {
+		t.Fatalf("prerelease tag = %q, want newest published v2.6.0-beta.1929dd3", rel.Tag)
+	}
+
+	// On the newest beta there is no update (no downgrade loop).
+	res := Result{Current: "v2.6.0-beta.1929dd3", Latest: rel.Tag, Prerelease: true}
+	if res.UpdateAvailable() {
+		t.Fatal("newest beta reports an update available")
+	}
+	// On the stale beta the newest is an update.
+	res = Result{Current: "v2.6.0-beta.f68a750", Latest: rel.Tag, Prerelease: true}
+	if !res.UpdateAvailable() {
+		t.Fatal("stale beta does not see the newest beta as an update")
+	}
+}
+
 func TestIsPrerelease(t *testing.T) {
 	for _, v := range []string{"2.3.0-beta.abc", "v2.3.0-rc.1", "2.3.0-beta.1+build"} {
 		if !IsPrerelease(v) {
