@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/Razael-Fox/Mux-NF/internal/downloader"
 	"github.com/Razael-Fox/Mux-NF/internal/github"
 	"github.com/Razael-Fox/Mux-NF/internal/installer"
+	"github.com/Razael-Fox/Mux-NF/internal/installflow"
 	"github.com/Razael-Fox/Mux-NF/internal/logger"
 	"github.com/Razael-Fox/Mux-NF/internal/platform"
 )
@@ -227,61 +229,61 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 		}
 
 		zipPath := filepath.Join(cfg.CacheDir, font.Name)
-		if _, err := os.Stat(zipPath); os.IsNotExist(err) {
-			// Fail fast with a clear reason instead of a cryptic I/O error mid-download.
-			if msg, bad := diskSpaceFailure(cfg.CacheDir, font.Size); bad {
-				logger.Write(cfg.LogFile, fmt.Sprintf("Not enough disk space for %s", font.Name))
-				ch <- processEvent{index: i, state: itemFailed, status: msg, kind: statusDiskFull}
-				continue
-			}
-			if msg, bad := memoryPressureFailure(); bad {
-				logger.Write(cfg.LogFile, fmt.Sprintf("Low memory, skipping %s", font.Name))
-				ch <- processEvent{index: i, state: itemFailed, status: msg, kind: statusMemory}
-				continue
-			}
-
-			ch <- processEvent{
-				index:    i,
-				state:    itemActive,
-				status:   "Downloading...",
-				kind:     statusDownloading,
-				progress: 0,
-			}
-
-			err := downloader.Download(ctx, font.DownloadURL, zipPath, func(_, _ int64, ratio float64) {
-				select {
-				case ch <- processEvent{
+		syncProbes()
+		downloadStarted := false
+		cached, ensureErr := installflow.EnsureCached(ctx, cfg, font, func(_, _ int64, ratio float64) {
+			if !downloadStarted {
+				downloadStarted = true
+				ch <- processEvent{
 					index:    i,
 					state:    itemActive,
 					status:   "Downloading...",
 					kind:     statusDownloading,
-					progress: ratio,
-				}:
-				default:
+					progress: 0,
 				}
-			})
-			if err != nil {
-				if ctx.Err() != nil {
-					return // cancelled by the user; don't report a spurious failure
-				}
-				logger.Write(cfg.LogFile, fmt.Sprintf("Failed to download %s: %v", font.Name, err))
-				kind, msg := classifyFailure(err)
-				ch <- processEvent{
-					index:  i,
-					state:  itemFailed,
-					status: msg,
-					kind:   kind,
-				}
-				continue
 			}
-			logger.Write(cfg.LogFile, fmt.Sprintf("Downloaded %s successfully.", font.Name))
-		} else {
+			select {
+			case ch <- processEvent{
+				index:    i,
+				state:    itemActive,
+				status:   "Downloading...",
+				kind:     statusDownloading,
+				progress: ratio,
+			}:
+			default:
+			}
+		})
+		if ensureErr != nil {
+			if ctx.Err() != nil {
+				return // cancelled by the user; don't report a spurious failure
+			}
+			kind, msg := failureStatus(ensureErr)
+			var failure *installflow.Failure
+			switch {
+			case errors.As(ensureErr, &failure) && failure.Kind == installflow.KindDiskFull:
+				logger.Write(cfg.LogFile, fmt.Sprintf("Not enough disk space for %s", font.Name))
+			case errors.As(ensureErr, &failure) && failure.Kind == installflow.KindMemory:
+				logger.Write(cfg.LogFile, fmt.Sprintf("Low memory, skipping %s", font.Name))
+			default:
+				logger.Write(cfg.LogFile, fmt.Sprintf("Failed to download %s: %v", font.Name, ensureErr))
+			}
+			ch <- processEvent{
+				index:  i,
+				state:  itemFailed,
+				status: msg,
+				kind:   kind,
+			}
+			continue
+		}
+		if cached {
 			ch <- processEvent{
 				index:    i,
 				state:    itemActive,
 				status:   "Using cached archive...",
 				progress: 0.9,
 			}
+		} else {
+			logger.Write(cfg.LogFile, fmt.Sprintf("Downloaded %s successfully.", font.Name))
 		}
 
 		if ctx.Err() != nil {
@@ -290,9 +292,13 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 
 		// Re-check memory right before extraction; archives can decompress far
 		// larger than the downloaded zip.
-		if msg, bad := memoryPressureFailure(); bad {
+		if err := installflow.CheckExtractMemory(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			logger.Write(cfg.LogFile, fmt.Sprintf("Low memory before installing %s", font.Name))
-			ch <- processEvent{index: i, state: itemFailed, status: msg, kind: statusMemory}
+			kind, msg := failureStatus(err)
+			ch <- processEvent{index: i, state: itemFailed, status: msg, kind: kind}
 			continue
 		}
 
@@ -379,7 +385,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 			progress: 0.9,
 		}
 
-		err := installer.InstallSelected(zipPath, entry, cfg, func(name string) {
+		err := installflow.InstallCached(zipPath, entry, cfg, func(name string) {
 			ch <- processEvent{
 				index:     i,
 				state:     itemActive,
@@ -390,7 +396,7 @@ func runProcessQueue(ctx context.Context, cfg platform.Config, fonts []github.Fo
 		})
 		if err != nil {
 			logger.Write(cfg.LogFile, fmt.Sprintf("Failed to install %s: %v", font.Name, err))
-			kind, msg := classifyFailure(err)
+			kind, msg := failureStatus(err)
 			ch <- processEvent{
 				index:  i,
 				state:  itemFailed,

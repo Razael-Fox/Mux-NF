@@ -102,9 +102,12 @@ func ClassifyFailure(err error) *Failure {
 	}
 }
 
-// isConnectivityError reports whether err looks like a network problem rather
-// than a bug or a bad archive. This mirrors isConnectivityError in
-// internal/tui/status.go. context.Canceled is NOT connectivity.
+// IsConnectivityError reports whether err looks like a network problem rather
+// than a bug or a bad archive. context.Canceled is NOT connectivity.
+func IsConnectivityError(err error) bool {
+	return isConnectivityError(err)
+}
+
 func isConnectivityError(err error) bool {
 	if errors.Is(err, context.Canceled) {
 		return false
