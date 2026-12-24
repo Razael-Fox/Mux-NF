@@ -37,8 +37,6 @@ const (
 	screenUpdateConfirm
 	screenUpdating
 	screenProfileFlow
-	screenPatchConfirm
-	screenPatching
 )
 
 // profileFlowDoneMsg closes the backup/import flow and returns to the menu.
@@ -106,8 +104,6 @@ type AppModel struct {
 	logViewer  logViewerModel
 	confirm    confirmModel
 	profile    profileFlowModel
-	patch      patchModel
-	patchQuit  bool
 	fetchFonts []github.FontAsset
 
 	// pendingRestore holds cached fonts awaiting restore confirmation.
@@ -286,29 +282,9 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// A resize can start or stop the highlighted row's scroll.
 			return m, m.profile.ensureMarquee()
 		}
-		if m.screen == screenPatching {
-			m.patch.setSize(m.width, m.height)
-		}
 		return m, nil
 
 	case tea.KeyMsg:
-		if m.screen == screenPatching {
-			if isEsc(msg) || msg.String() == "enter" {
-				if m.patch.done || m.patch.failed {
-					m.goBack()
-					return m, nil
-				}
-				// If not done and not failed, let the key reach the patch model via per-screen dispatch
-			}
-			if msg.String() == "ctrl+c" {
-				if m.patch.failed {
-					return m, tea.Quit
-				}
-				m.patchQuit = true
-				// Don't return early; let the message flow to per-screen dispatch
-				// which forwards to patch model and handles the quit logic
-			}
-		}
 		if isEsc(msg) && (m.screen == screenFetching || m.screen == screenClearing || (m.screen == screenUpdating && !m.updating)) {
 			m.updating = false
 			m.goBack()
@@ -317,7 +293,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			if m.screen == screenProcessing {
 				m.progress.stop()
-			} else if m.screen != screenPatching {
+			} else {
 				return m, tea.Quit
 			}
 		}
@@ -480,10 +456,6 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.navigateTo(screenClearing)
 			return m, tea.Batch(spinnerTickCmd(m.spinner), clearCacheCmd(m.cfg.CacheDir, m.cfg.LogFile))
 		}
-		if m.screen == screenPatchConfirm {
-			m.navigateTo(screenPatching)
-			return m, m.patch.start()
-		}
 		return m, nil // stale/duplicate result: no confirm screen is showing
 
 	case cacheClearedMsg:
@@ -508,13 +480,6 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case ActionInstall:
 			m.navigateTo(screenFetching)
 			return m, tea.Batch(spinnerTickCmd(m.spinner), fetchFontsCmd(m.cfg.CacheDir))
-
-		case ActionPatch:
-			m.patch = newPatchModel(m.cfg, m.width, m.height)
-			m.patchQuit = false
-			m.confirm = newConfirmModel("Patch the active font with Nerd Font glyphs? This can take several minutes.", m.width)
-			m.navigateTo(screenPatchConfirm)
-			return m, nil
 
 		case ActionSwitch:
 			cached, err := github.ListCached(m.cfg.CacheDir)
@@ -628,17 +593,12 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.fontList, cmd = m.fontList.Update(msg)
 	case screenProcessing:
 		m.progress, cmd = m.progress.Update(msg)
-	case screenClearConfirm, screenRestoreConfirm, screenUpdateConfirm, screenPatchConfirm:
+	case screenClearConfirm, screenRestoreConfirm, screenUpdateConfirm:
 		m.confirm, cmd = m.confirm.Update(msg)
 	case screenLogs:
 		m.logViewer, cmd = m.logViewer.Update(msg)
 	case screenProfileFlow:
 		m.profile, cmd = m.profile.Update(msg)
-	case screenPatching:
-		m.patch, cmd = m.patch.Update(msg)
-		if m.patchQuit && m.patch.done {
-			cmd = tea.Quit
-		}
 	}
 	return m, cmd
 }
@@ -668,7 +628,7 @@ func (m AppModel) View() string {
 		b.WriteString(m.fontList.View())
 	case screenProcessing:
 		b.WriteString(m.progress.View())
-	case screenClearConfirm, screenRestoreConfirm, screenPatchConfirm:
+	case screenClearConfirm, screenRestoreConfirm:
 		b.WriteString(m.confirm.View())
 	case screenUpdateConfirm:
 		b.WriteString(m.confirm.View())
@@ -678,8 +638,6 @@ func (m AppModel) View() string {
 		b.WriteString(m.logViewer.View())
 	case screenProfileFlow:
 		b.WriteString(m.profile.View())
-	case screenPatching:
-		b.WriteString(m.patch.View())
 	}
 
 	// Footer notices stay out of the main content and only run on the menu,
