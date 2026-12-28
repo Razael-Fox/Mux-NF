@@ -2,13 +2,18 @@ package installflow
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -48,12 +53,42 @@ func writeZip(t *testing.T, path string, entries map[string]string) {
 	}
 }
 
+func TestEnsureCachedCorruptRedownloads(t *testing.T) {
+	useProbes(t, 1<<62, 1<<62)
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "Hack.zip")
+	// Corrupt/truncated cache: not a valid zip.
+	if err := os.WriteFile(zipPath, []byte("not-a-zip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		zw := zip.NewWriter(w)
+		f, _ := zw.Create("HackNerdFont-Regular.ttf")
+		_, _ = f.Write([]byte("ok"))
+		_ = zw.Close()
+	}))
+	defer srv.Close()
+
+	cfg := platform.Config{CacheDir: dir}
+	font := github.FontAsset{Name: "Hack.zip", DownloadURL: srv.URL, Size: 10}
+	cached, err := EnsureCached(context.Background(), cfg, font, nil)
+	if err != nil {
+		t.Fatalf("EnsureCached: %v", err)
+	}
+	if cached {
+		t.Fatal("corrupt cache must not be treated as a hit")
+	}
+	if err := validateCachedArchive(zipPath); err != nil {
+		t.Fatalf("re-downloaded cache is not a valid zip: %v", err)
+	}
+}
+
 func TestEnsureCachedHitSkipsPreflightAndDownload(t *testing.T) {
 	calls := useProbes(t, 0, 0) // would fail both preflights if consulted
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "Hack.zip"), []byte("zip"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	zipPath := filepath.Join(dir, "Hack.zip")
+	// A valid zip is required now that cache hits are validated.
+	writeZip(t, zipPath, map[string]string{"HackNerdFont-Regular.ttf": "ok"})
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -203,5 +238,88 @@ func TestInstallCachedMissingZip(t *testing.T) {
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("errors.Is(fs.ErrNotExist) = false for %v", err)
+	}
+}
+
+// TestEnsureCachedResumesInterruptedDownload verifies that a cancelled download
+// keeps its .part file and that a subsequent attempt continues via HTTP Range
+// instead of starting over, producing a valid cached archive.
+func TestEnsureCachedResumesInterruptedDownload(t *testing.T) {
+	useProbes(t, 1<<62, 1<<62)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.Create("HackNerdFont-Regular.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(strings.Repeat("font-data-", 256))); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	payload := buf.Bytes()
+	prefixLen := 32
+	var attempts atomic.Int32
+	firstBytes := make(chan struct{})
+	var once sync.Once
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempt := attempts.Add(1)
+		w.Header().Set("Accept-Ranges", "bytes")
+		if rng := r.Header.Get("Range"); rng != "" {
+			start, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(rng, "bytes="), "-"))
+			if err != nil || start != prefixLen {
+				t.Errorf("attempt %d: unexpected Range %q", attempt, rng)
+				http.Error(w, "bad range", http.StatusRequestedRangeNotSatisfiable)
+				return
+			}
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(payload)-1, len(payload)))
+			w.Header().Set("Content-Length", strconv.Itoa(len(payload)-start))
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(payload[start:])
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		_, _ = w.Write(payload[:prefixLen])
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	cfg := platform.Config{CacheDir: dir}
+	font := github.FontAsset{Name: "Hack.zip", DownloadURL: srv.URL, Size: int64(len(payload))}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-firstBytes
+		cancel()
+	}()
+	_, err = EnsureCached(ctx, cfg, font, func(downloaded, _ int64, _ float64) {
+		if downloaded >= int64(prefixLen) {
+			once.Do(func() { close(firstBytes) })
+		}
+	})
+	if err != context.Canceled {
+		t.Fatalf("first attempt err = %v, want context.Canceled", err)
+	}
+	part, err := os.ReadFile(filepath.Join(dir, "Hack.zip.part"))
+	if err != nil || len(part) != prefixLen {
+		t.Fatalf(".part = %d bytes (err=%v), want %d", len(part), err, prefixLen)
+	}
+
+	cached, err := EnsureCached(context.Background(), cfg, font, nil)
+	if err != nil || cached {
+		t.Fatalf("resume attempt = (%v, %v), want (false, nil)", cached, err)
+	}
+	if attempts.Load() != 2 {
+		t.Fatalf("server attempts = %d, want 2", attempts.Load())
+	}
+	if err := validateCachedArchive(filepath.Join(dir, "Hack.zip")); err != nil {
+		t.Fatalf("resumed cache is not a valid zip: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Hack.zip.part")); !os.IsNotExist(err) {
+		t.Fatalf(".part should be cleaned up after successful resume")
 	}
 }

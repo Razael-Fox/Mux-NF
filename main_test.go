@@ -1,6 +1,11 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -8,6 +13,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Razael-Fox/Mux-NF/internal/github"
+	"github.com/Razael-Fox/Mux-NF/internal/platform"
+	"github.com/Razael-Fox/Mux-NF/internal/updater"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -151,5 +158,144 @@ func TestRenderFontList(t *testing.T) {
 		if lines[1+i] != w {
 			t.Fatalf("line %d = %q want %q", 1+i, lines[1+i], w)
 		}
+	}
+}
+
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	orig := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	defer func() { os.Stdout = orig }()
+	fn()
+	_ = w.Close()
+	out, err := io.ReadAll(r)
+	_ = r.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+func TestParseArgsJSONListAndCheckUpdate(t *testing.T) {
+	parsed, err := parseArgs([]string{"--install", "--json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !parsed.listFonts || !parsed.jsonOut || len(parsed.fonts) != 0 {
+		t.Fatalf("unexpected parse: %+v", parsed)
+	}
+	parsed, err = parseArgs([]string{"--check-update", "--json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !parsed.checkUpdate || !parsed.jsonOut {
+		t.Fatalf("unexpected parse: %+v", parsed)
+	}
+}
+
+func TestEmitFontListJSON(t *testing.T) {
+	res := github.FetchResult{
+		Offline: true,
+		Assets: []github.FontAsset{
+			{Name: "Meslo.zip", Size: 42, DownloadURL: "https://example.com/Meslo.zip", IsCached: true},
+			{Name: "FiraCode.zip", Size: 100, DownloadURL: "https://example.com/FiraCode.zip"},
+		},
+	}
+	out := captureStdout(t, func() {
+		if code := emitFontList(res, true); code != exitOK {
+			t.Fatalf("code = %d, want %d", code, exitOK)
+		}
+	})
+	var env struct {
+		Status string `json:"status"`
+		Data   struct {
+			Offline bool `json:"offline"`
+			Fonts   []struct {
+				Name   string `json:"name"`
+				Size   int64  `json:"size"`
+				URL    string `json:"url"`
+				Cached bool   `json:"cached"`
+			} `json:"fonts"`
+		} `json:"data"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("invalid JSON %q: %v", out, err)
+	}
+	if env.Status != "ok" || env.Error != "" || !env.Data.Offline || len(env.Data.Fonts) != 2 {
+		t.Fatalf("unexpected JSON: %+v", env)
+	}
+	if env.Data.Fonts[0].Name != "FiraCode.zip" || env.Data.Fonts[1].Name != "Meslo.zip" {
+		t.Fatalf("fonts not sorted: %+v", env.Data.Fonts)
+	}
+	if !env.Data.Fonts[1].Cached || env.Data.Fonts[1].Size != 42 || env.Data.Fonts[1].URL != "https://example.com/Meslo.zip" {
+		t.Fatalf("unexpected font metadata: %+v", env.Data.Fonts[1])
+	}
+}
+
+func TestEmitFontListHumanKeepsFormat(t *testing.T) {
+	res := github.FetchResult{Offline: true, Assets: []github.FontAsset{{Name: "Hack.zip"}}}
+	out := captureStdout(t, func() { emitFontList(res, false) })
+	if !strings.Contains(out, "[Offline Mode]") || !strings.Contains(out, "Available fonts (1):") {
+		t.Fatalf("unexpected human output: %q", out)
+	}
+}
+
+func TestRunUpdateCheckJSON(t *testing.T) {
+	orig := checkRelease
+	t.Cleanup(func() { checkRelease = orig })
+
+	checkRelease = func(_ context.Context, _ platform.Config, current string) (updater.Result, error) {
+		return updater.Result{Current: current, Latest: "v99.0.0"}, nil
+	}
+	out := captureStdout(t, func() {
+		if code := runUpdate(platform.Config{}, false, true); code != exitOK {
+			t.Fatalf("code = %d, want %d", code, exitOK)
+		}
+	})
+	var env struct {
+		Status string `json:"status"`
+		Data   struct {
+			Current         string `json:"current"`
+			Latest          string `json:"latest"`
+			UpdateAvailable bool   `json:"updateAvailable"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("invalid JSON %q: %v", out, err)
+	}
+	if env.Status != "ok" || !env.Data.UpdateAvailable || env.Data.Latest != "v99.0.0" || env.Data.Current != "v"+Version {
+		t.Fatalf("unexpected update JSON: %+v", env)
+	}
+
+	checkRelease = func(_ context.Context, _ platform.Config, current string) (updater.Result, error) {
+		return updater.Result{Current: current, Latest: "v" + Version}, nil
+	}
+	out = captureStdout(t, func() { runUpdate(platform.Config{}, false, true) })
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("invalid JSON %q: %v", out, err)
+	}
+	if env.Data.UpdateAvailable {
+		t.Fatalf("expected updateAvailable=false, got %+v", env.Data)
+	}
+
+	checkRelease = func(_ context.Context, _ platform.Config, _ string) (updater.Result, error) {
+		return updater.Result{}, errors.New("network down")
+	}
+	out = captureStdout(t, func() {
+		if code := runUpdate(platform.Config{}, false, true); code != 1 {
+			t.Fatalf("error code = %d, want 1", code)
+		}
+	})
+	var errEnv jsonEnvelope
+	if err := json.Unmarshal([]byte(out), &errEnv); err != nil {
+		t.Fatalf("invalid error JSON %q: %v", out, err)
+	}
+	if errEnv.Status != "error" || !strings.Contains(errEnv.Error, "network down") {
+		t.Fatalf("unexpected error JSON: %+v", errEnv)
 	}
 }

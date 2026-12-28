@@ -1,6 +1,7 @@
 package installflow
 
 import (
+	"archive/zip"
 	"context"
 	"os"
 	"path/filepath"
@@ -22,12 +23,18 @@ func EnsureCached(ctx context.Context, cfg platform.Config, font github.FontAsse
 	// Stat first to check if already cached.
 	_, statErr := os.Stat(zipPath)
 	if statErr == nil {
-		// Cache hit — return immediately, no preflight, no download.
-		return true, nil
-	}
-
-	// Stat error other than os.IsNotExist: classify and return.
-	if !os.IsNotExist(statErr) {
+		// Cache hit candidate: validate the archive is readable before trusting it.
+		// A truncated/corrupt file (e.g. interrupted transfer) must not poison the
+		// cache forever, so discard it and fall through to a clean re-download.
+		if err := validateCachedArchive(zipPath); err == nil {
+			return true, nil
+		}
+		if err := os.Remove(zipPath); err != nil && !os.IsNotExist(err) {
+			return false, ClassifyFailure(err)
+		}
+		// fall through: treat as cache miss
+	} else if !os.IsNotExist(statErr) {
+		// Stat error other than os.IsNotExist: classify and return.
 		return false, ClassifyFailure(statErr)
 	}
 
@@ -58,6 +65,18 @@ func EnsureCached(ctx context.Context, cfg platform.Config, font github.FontAsse
 
 	// Success.
 	return false, nil
+}
+
+// validateCachedArchive confirms the cached file is a readable zip archive.
+// It only opens the central directory (no extraction, no full read into RAM),
+// so it is cheap and memory-safe. A non-nil error means the cache entry is not
+// trustworthy and should be replaced.
+func validateCachedArchive(path string) error {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return err
+	}
+	return zr.Close()
 }
 
 // CheckExtractMemory re-checks memory pressure right before extraction.
