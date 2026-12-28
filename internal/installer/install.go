@@ -67,7 +67,9 @@ func InstallSelected(zipPath, entry string, cfg platform.Config, onFont func(str
 			return err
 		}
 		notifyFont(onFont, path.Base(chosen.Name))
-		_ = exec.Command("termux-reload-settings").Run()
+		if err := reloadFonts(cfg.Platform); err != nil {
+			return err
+		}
 		return nil
 
 	case platform.MacOS, platform.Linux:
@@ -85,8 +87,8 @@ func InstallSelected(zipPath, entry string, cfg platform.Config, onFont func(str
 			}
 			notifyFont(onFont, base)
 		}
-		if cfg.Platform == platform.Linux {
-			_ = exec.Command("fc-cache", "-f").Run()
+		if err := reloadFonts(cfg.Platform); err != nil {
+			return err
 		}
 		return nil
 
@@ -245,10 +247,39 @@ func ApplyFace(r io.Reader, baseName string, cfg platform.Config) error {
 	}
 	cleanup = false
 
-	if cfg.Platform == platform.Termux {
-		_ = exec.Command("termux-reload-settings").Run()
-	} else if cfg.Platform == platform.Linux {
-		_ = exec.Command("fc-cache", "-f").Run()
+	if err := reloadFonts(cfg.Platform); err != nil {
+		return err
+	}
+	return nil
+}
+
+// reloadFonts triggers a platform font reload so the newly installed font is
+// picked up. It returns a wrapped error when the reload command runs but fails,
+// so the caller can surface a real failure instead of reporting success. A
+// missing command is treated as non-fatal because the font files were already
+// written successfully.
+func reloadFonts(p platform.Kind) error {
+	var cmd *exec.Cmd
+	var label string
+	switch p {
+	case platform.Termux:
+		cmd = exec.Command("termux-reload-settings")
+		label = "reload termux settings (termux-reload-settings)"
+	case platform.Linux:
+		cmd = exec.Command("fc-cache", "-f")
+		label = "refresh font cache (fc-cache -f)"
+	default:
+		return nil
+	}
+	if err := cmd.Run(); err != nil {
+		// A missing reload tool must not fail an otherwise successful install.
+		if errors.Is(err, exec.ErrNotFound) {
+			return nil
+		}
+		if ee, ok := err.(*exec.Error); ok && errors.Is(ee.Err, exec.ErrNotFound) {
+			return nil
+		}
+		return fmt.Errorf("%s: %w", label, err)
 	}
 	return nil
 }

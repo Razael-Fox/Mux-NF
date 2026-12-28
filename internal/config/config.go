@@ -24,15 +24,51 @@ type AppConfig struct {
 }
 
 // Save writes the profile configuration to disk as formatted JSON.
+// It writes atomically (temp file + rename) so a crash mid-write never leaves a
+// truncated config behind, which would brick backup/restore until manual delete.
 func Save(configFile string, cfg AppConfig) error {
-	if err := os.MkdirAll(filepath.Dir(configFile), 0o755); err != nil {
+	dir := filepath.Dir(configFile)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(configFile, data, 0o644)
+	data = append(data, '\n')
+
+	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, configFile); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // Load reads the profile configuration from disk.

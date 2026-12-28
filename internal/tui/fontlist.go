@@ -383,6 +383,9 @@ func (m fontListModel) View() string {
 	}
 
 	helpText := "[↑↓] Navigate (k/j) • [Enter] Select • [/] Search • [Esc] Back"
+	if len(m.active) > 0 {
+		helpText += " • [★] Active font"
+	}
 	if m.multiSelect {
 		if len(m.selected) > 0 {
 			helpText = fmt.Sprintf("[↑↓] Navigate (k/j) • [Space] Toggle • [Enter] Install %d • [/] Search • [Esc] Back", len(m.selected))

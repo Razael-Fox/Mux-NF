@@ -12,6 +12,7 @@ type MenuAction string
 const (
 	ActionInstall MenuAction = "install"
 	ActionSwitch  MenuAction = "switch"
+	ActionRemove  MenuAction = "remove"
 	ActionLogs    MenuAction = "logs"
 	ActionBackup  MenuAction = "backup"
 	ActionRestore MenuAction = "restore"
@@ -42,6 +43,7 @@ func newMenuModel() menuModel {
 		options: []menuOption{
 			{label: "Install New Fonts", action: ActionInstall},
 			{label: "Switch Active Font", action: ActionSwitch},
+			{label: "Remove Cached Font", action: ActionRemove},
 			{label: "View Logs", action: ActionLogs},
 			{label: "Backup Profile", action: ActionBackup},
 			{label: "Restore Profile", action: ActionRestore},

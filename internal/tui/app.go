@@ -29,6 +29,9 @@ const (
 	screenFetching
 	screenInstallSelect
 	screenSwitchSelect
+	screenRemoveSelect
+	screenRemoveConfirm
+	screenRemoving
 	screenProcessing
 	screenClearConfirm
 	screenRestoreConfirm
@@ -69,6 +72,12 @@ type cacheClearedMsg struct {
 	err error
 }
 
+// cacheEntryRemovedMsg reports the removal of a single cached font archive.
+type cacheEntryRemovedMsg struct {
+	name string
+	err  error
+}
+
 // backupDoneMsg reports the result of a background profile backup.
 type backupDoneMsg struct {
 	count  int
@@ -106,6 +115,8 @@ type AppModel struct {
 	profile    profileFlowModel
 	fetchFonts []github.FontAsset
 
+	// pendingRemove is the cached archive awaiting removal confirmation.
+	pendingRemove string
 	// pendingRestore holds cached fonts awaiting restore confirmation.
 	pendingRestore []github.FontAsset
 	// pendingActive is the backed-up active font to re-apply after restore;
@@ -228,6 +239,26 @@ func clearCacheCmd(cacheDir, logFile string) tea.Cmd {
 	}
 }
 
+// removeCachedFontCmd deletes a single cached archive and any leftover .part
+// file from an interrupted download, logging the outcome.
+func removeCachedFontCmd(cacheDir, logFile, name string) tea.Cmd {
+	return func() tea.Msg {
+		if name == "" || name != filepath.Base(name) || name == "." || name == ".." {
+			err := fmt.Errorf("invalid cached font name: %q", name)
+			logger.Write(logFile, fmt.Sprintf("Failed to remove cached font: %v", err))
+			return cacheEntryRemovedMsg{name: name, err: err}
+		}
+		for _, file := range []string{filepath.Join(cacheDir, name), filepath.Join(cacheDir, name+".part")} {
+			if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+				logger.Write(logFile, fmt.Sprintf("Failed to remove cached font %s: %v", name, err))
+				return cacheEntryRemovedMsg{name: name, err: err}
+			}
+		}
+		logger.Write(logFile, fmt.Sprintf("Removed cached font %s.", name))
+		return cacheEntryRemovedMsg{name: name}
+	}
+}
+
 // backupProfileCmd saves the cached archive list plus, on Termux, the active
 // font identity. Hashing runs off the UI thread; verifyHash is preserved.
 func backupProfileCmd(cfg platform.Config, names []string, verify bool) tea.Cmd {
@@ -265,13 +296,14 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.screen == screenMenu {
 			m.menu.width = m.width
 		}
-		if m.screen == screenInstallSelect || m.screen == screenSwitchSelect {
+		if m.screen == screenInstallSelect || m.screen == screenSwitchSelect || m.screen == screenRemoveSelect {
 			m.fontList.setSize(m.width, m.height)
 		}
 		if m.screen == screenProcessing {
 			m.progress.setSize(m.width, m.height)
 		}
-		if m.screen == screenClearConfirm || m.screen == screenRestoreConfirm || m.screen == screenUpdateConfirm {
+		if m.screen == screenClearConfirm || m.screen == screenRestoreConfirm || m.screen == screenUpdateConfirm ||
+			m.screen == screenRemoveConfirm {
 			m.confirm.termWidth = m.width
 		}
 		if m.screen == screenLogs {
@@ -407,12 +439,26 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.fontList.Init()
 
 	case activeFontMsg:
-		if m.screen == screenSwitchSelect {
+		if m.screen == screenSwitchSelect || m.screen == screenRemoveSelect {
 			m.fontList.active = msg.active
 		}
 		return m, nil
 
 	case fontsConfirmedMsg:
+		if m.screen == screenRemoveSelect {
+			if len(msg.fonts) == 0 {
+				return m, nil
+			}
+			chosen := msg.fonts[0].Name
+			if m.fontList.active[chosen] {
+				m.errorBanner = "Cannot remove the active font. Switch to another font first."
+				return m, scheduleBannerClear()
+			}
+			m.pendingRemove = chosen
+			m.confirm = newConfirmModel(fmt.Sprintf("Remove %s from the font cache?", chosen), m.width)
+			m.navigateTo(screenRemoveConfirm)
+			return m, nil
+		}
 		if m.screen != screenInstallSelect && m.screen != screenSwitchSelect {
 			return m, nil // duplicate Enter already started processing
 		}
@@ -456,7 +502,25 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.navigateTo(screenClearing)
 			return m, tea.Batch(spinnerTickCmd(m.spinner), clearCacheCmd(m.cfg.CacheDir, m.cfg.LogFile))
 		}
+		if m.screen == screenRemoveConfirm {
+			name := m.pendingRemove
+			m.pendingRemove = ""
+			m.navigateTo(screenRemoving)
+			return m, tea.Batch(spinnerTickCmd(m.spinner), removeCachedFontCmd(m.cfg.CacheDir, m.cfg.LogFile, name))
+		}
 		return m, nil // stale/duplicate result: no confirm screen is showing
+
+	case cacheEntryRemovedMsg:
+		if m.screen != screenRemoving {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.errorBanner = fmt.Sprintf("Failed to remove %s: %v", msg.name, msg.err)
+		} else {
+			m.statusBanner = fmt.Sprintf("Removed %s from cache.", msg.name)
+		}
+		m.goHome()
+		return m, scheduleBannerClear()
 
 	case cacheClearedMsg:
 		if m.screen != screenClearing {
@@ -496,6 +560,30 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 			// Termux: mark the cached archive matching the active font file.
 			// Runs in the background so entering the screen never blocks on hashing.
+			cmds := []tea.Cmd{m.fontList.Init()}
+			if m.cfg.Platform == platform.Termux {
+				names := make([]string, 0, len(cached))
+				for _, f := range cached {
+					names = append(names, f.Name)
+				}
+				cmds = append(cmds, detectActiveCmd(m.cfg, m.cfg.CacheDir, names))
+			}
+			return m, tea.Batch(cmds...)
+
+		case ActionRemove:
+			cached, err := github.ListCached(m.cfg.CacheDir)
+			if err != nil {
+				m.errorBanner = err.Error()
+				return m, scheduleBannerClear()
+			}
+			if len(cached) == 0 {
+				m.errorBanner = "No fonts found in cache to remove."
+				return m, scheduleBannerClear()
+			}
+			m.fontList = newFontListModel("Select a Cached Font to Remove", cached, false, m.width, m.height)
+			m.navigateTo(screenRemoveSelect)
+
+			// Termux: mark the active archive so it cannot be removed by mistake.
 			cmds := []tea.Cmd{m.fontList.Init()}
 			if m.cfg.Platform == platform.Termux {
 				names := make([]string, 0, len(cached))
@@ -585,15 +673,15 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m.screen {
 	case screenMenu:
 		m.menu, cmd = m.menu.Update(msg)
-	case screenFetching, screenClearing:
+	case screenFetching, screenClearing, screenRemoving:
 		m.spinner, cmd = m.spinner.Update(msg)
 	case screenUpdating:
 		m.spinner, cmd = m.spinner.Update(msg)
-	case screenInstallSelect, screenSwitchSelect:
+	case screenInstallSelect, screenSwitchSelect, screenRemoveSelect:
 		m.fontList, cmd = m.fontList.Update(msg)
 	case screenProcessing:
 		m.progress, cmd = m.progress.Update(msg)
-	case screenClearConfirm, screenRestoreConfirm, screenUpdateConfirm:
+	case screenClearConfirm, screenRestoreConfirm, screenUpdateConfirm, screenRemoveConfirm:
 		m.confirm, cmd = m.confirm.Update(msg)
 	case screenLogs:
 		m.logViewer, cmd = m.logViewer.Update(msg)
@@ -624,11 +712,13 @@ func (m AppModel) View() string {
 		b.WriteString(fmt.Sprintf("  %s  %s", m.spinner.View(), StyleText.Render("Fetching font list from GitHub...")))
 	case screenClearing:
 		b.WriteString(fmt.Sprintf("  %s  %s", m.spinner.View(), StyleText.Render("Clearing cache directory...")))
-	case screenInstallSelect, screenSwitchSelect:
+	case screenInstallSelect, screenSwitchSelect, screenRemoveSelect:
 		b.WriteString(m.fontList.View())
 	case screenProcessing:
 		b.WriteString(m.progress.View())
-	case screenClearConfirm, screenRestoreConfirm:
+	case screenRemoving:
+		b.WriteString(fmt.Sprintf("  %s  %s", m.spinner.View(), StyleText.Render("Removing cached font...")))
+	case screenClearConfirm, screenRestoreConfirm, screenRemoveConfirm:
 		b.WriteString(m.confirm.View())
 	case screenUpdateConfirm:
 		b.WriteString(m.confirm.View())

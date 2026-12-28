@@ -51,7 +51,7 @@ A Blazing-Fast Interactive CLI Nerd Font Manager for Termux, macOS, and Linux �
 ## Features
 
 - **Single Native Binary:** Compiles to one self-contained executable — no runtime dependencies.
-- **Memory-Safe Streaming:** Downloads archives to disk through a `.part` file, then extracts only `.ttf`/`.otf` entries via Go's `archive/zip`. Archives are never fully loaded into RAM.
+- **Memory-Safe Resumable Streaming:** Downloads archives to disk through a `.part` file and resumes interrupted transfers with HTTP Range requests when the server supports them (restarting cleanly otherwise), then extracts only `.ttf`/`.otf` entries via Go's `archive/zip`. Archives are never fully loaded into RAM.
 - **Interactive TUI (alternate screen):**
   - Header with version, platform (`Termux` / `macOS` / `Linux`), user label, and live online/offline status.
   - Searchable multi-select font list with virtual scrolling and cached indicators (`(cached) ✓`).
@@ -170,7 +170,9 @@ Run `mux-nf` without arguments to open the TUI menu:
 mux-nf
 ```
 
-Menu actions: **Install New Fonts**, **Switch Active Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Import Backup**, **Clear Cache**, **Check for Updates**, and **Exit**.
+Menu actions: **Install New Fonts**, **Switch Active Font**, **Remove Cached Font**, **View Logs**, **Backup Profile**, **Restore Profile**, **Import Backup**, **Clear Cache**, **Check for Updates**, and **Exit**.
+
+**Switch Active Font** marks the currently applied font on Termux with `★ active`. **Remove Cached Font** deletes a single cached archive (and any leftover `.part` file) after confirmation, but refuses to remove the active font until you switch to another one.
 
 **Backup Profile** exports selected font faces (a specific `.ttf`/`.otf`, not a whole archive) as a portable zip in a folder you choose, so the backup survives clearing Termux app data. **Import Backup** applies faces from such a zip.
 
@@ -200,10 +202,10 @@ Font names are matched case-insensitively: exact name first, then `.zip` suffix,
 | `--faces [list]` | List cached faces with sizes, or filter the faces used by `--backup`/`--import` |
 | `--backup [--out DIR]` | Export selected faces to a backup zip (defaults to the last used folder) |
 | `--import FILE` | Apply faces from a backup zip |
-| `--json` | Machine-readable output for `--faces`, `--backup`, `--import` |
+| `--json` | Machine-readable output for `--faces`, `--backup`, `--import`, `--check-update`, and font listing (`-f` with no name) |
 | `--yes` | Skip prompts; required when stdin is not a terminal |
 | `-u, --update` | Update mux-nf to the latest GitHub release |
-| `--check-update` | Print whether a newer version is available and exit |
+| `--check-update` | Print whether a newer version is available and exit (add `--json` for JSON) |
 | `-v, --version` | Print version and exit |
 | `-h, --help` | Display help and exit |
 
@@ -226,6 +228,8 @@ Mux-NF checks GitHub Releases in the background every time the TUI starts and sh
 
 ```sh
 mux-nf --check-update   # report only
+mux-nf --check-update --json   # {"status":"ok","data":{"current":"v...","latest":"v...","updateAvailable":...}}
+mux-nf --install --json        # {"status":"ok","data":{"offline":false,"fonts":[...]}}
 mux-nf --update         # download and replace the running binary
 ```
 

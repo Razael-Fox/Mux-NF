@@ -29,7 +29,10 @@ import (
 )
 
 // Version is the application version (can be overridden via -ldflags "-X main.Version=...").
-var Version = "2.6.0"
+var Version = "2.7.0"
+
+// checkRelease is overridable in tests to keep the update-check JSON path hermetic.
+var checkRelease = updater.Check
 
 type cliArgs struct {
 	fonts       []string
@@ -175,10 +178,10 @@ func helpText(version string, width int) string {
 		{"--faces [list]", "List cached font faces with sizes, or filter the faces used by --backup/--import."},
 		{"--backup [--out DIR]", "Export selected cached faces to a portable backup zip (default folder: last used)."},
 		{"--import FILE", "Apply faces from a backup zip. Add --faces to choose a subset."},
-		{"--json", "Print machine-readable JSON for --faces, --backup and --import."},
+		{"--json", "Print machine-readable JSON for --faces, --backup, --import, --check-update and font listing."},
 		{"--yes", "Skip prompts; required when stdin is not a terminal."},
 		{"-u, --update", "Check GitHub Releases and update mux-nf to the latest version."},
-		{"--check-update", "Print whether a newer version is available and exit."},
+		{"--check-update", "Print whether a newer version is available and exit (add --json for JSON)."},
 		{"-v, --version", "Print version and exit."},
 		{"-h, --help", "Display this help message."},
 	}
@@ -287,14 +290,50 @@ func terminalWidth() int {
 	return helpFallbackWidth
 }
 
-// printFontList prints available font names once (no TUI) and returns exit code.
-func printFontList(cfg platform.Config) int {
+type fontListEntry struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size,omitempty"`
+	URL    string `json:"url,omitempty"`
+	Cached bool   `json:"cached"`
+}
+
+type fontListData struct {
+	Offline bool            `json:"offline"`
+	Fonts   []fontListEntry `json:"fonts"`
+}
+
+// printFontList prints available fonts once (no TUI) and returns exit code.
+func printFontList(cfg platform.Config, jsonOut bool) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	res, err := github.FetchFonts(ctx, cfg.CacheDir)
 	cancel()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error fetching font list: %v\n", err)
+		if jsonOut {
+			emitJSON("error", nil, err.Error())
+		}
 		return 1
+	}
+	return emitFontList(res, jsonOut)
+}
+
+// emitFontList renders a fetched font list as either human text or JSON.
+func emitFontList(res github.FetchResult, jsonOut bool) int {
+	if jsonOut {
+		items := make([]fontListEntry, 0, len(res.Assets))
+		for _, a := range res.Assets {
+			items = append(items, fontListEntry{
+				Name:   a.Name,
+				Size:   a.Size,
+				URL:    a.DownloadURL,
+				Cached: a.IsCached,
+			})
+		}
+		sort.Slice(items, func(i, j int) bool {
+			return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
+		})
+		emitJSON("ok", fontListData{Offline: res.Offline, Fonts: items}, "")
+		return exitOK
 	}
 	if res.Offline {
 		fmt.Println("[Offline Mode] Using cached fonts only.")
@@ -696,8 +735,10 @@ func orNone(s string) string {
 }
 
 // runUpdate checks for a newer release and, when apply is set, installs it in
-// place of the running binary. It returns the process exit code.
-func runUpdate(cfg platform.Config, apply bool) int {
+// place of the running binary. jsonOut applies to check-only mode so progress
+// output never corrupts the JSON stream. It returns the process exit code.
+func runUpdate(cfg platform.Config, apply, jsonOut bool) int {
+	checkJSON := jsonOut && !apply
 	timeout := 20 * time.Second
 	if apply {
 		timeout = 5 * time.Minute
@@ -705,13 +746,27 @@ func runUpdate(cfg platform.Config, apply bool) int {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	fmt.Printf("Current version: v%s\n", Version)
-	res, err := updater.Check(ctx, cfg, Version)
+	if !checkJSON {
+		fmt.Printf("Current version: v%s\n", Version)
+	}
+	res, err := checkRelease(ctx, cfg, Version)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Update check failed: %v\n", err)
+		if checkJSON {
+			emitJSON("error", nil, err.Error())
+		}
 		return 1
 	}
-	if !res.UpdateAvailable() {
+	available := res.UpdateAvailable()
+	if checkJSON {
+		emitJSON("ok", map[string]any{
+			"current":         "v" + Version,
+			"latest":          res.Latest,
+			"updateAvailable": available,
+		}, "")
+		return exitOK
+	}
+	if !available {
 		fmt.Printf("mux-nf is up to date (%s).\n", res.Latest)
 		return 0
 	}
@@ -773,7 +828,7 @@ func main() {
 	}
 
 	if parsed.update || parsed.checkUpdate {
-		os.Exit(runUpdate(cfg, parsed.update))
+		os.Exit(runUpdate(cfg, parsed.update, parsed.jsonOut))
 	}
 
 	if parsed.backup {
@@ -787,7 +842,7 @@ func main() {
 	}
 
 	if parsed.listFonts && len(parsed.fonts) == 0 {
-		os.Exit(printFontList(cfg))
+		os.Exit(printFontList(cfg, parsed.jsonOut))
 	}
 
 	if parsed.clearCache {
