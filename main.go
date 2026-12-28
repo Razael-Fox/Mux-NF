@@ -29,7 +29,7 @@ import (
 )
 
 // Version is the application version (can be overridden via -ldflags "-X main.Version=...").
-var Version = "2.6.0"
+var Version = "2.7.0"
 
 // checkRelease is overridable in tests to keep the update-check JSON path hermetic.
 var checkRelease = updater.Check
