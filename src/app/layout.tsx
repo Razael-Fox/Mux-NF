@@ -1,6 +1,11 @@
 import type { Metadata, Viewport } from 'next';
 import { JetBrains_Mono, Sora } from 'next/font/google';
-import { GITHUB_AUTHOR_URL, GITHUB_URL, SITE_URL } from '@/lib/site';
+import {
+  GITHUB_AUTHOR_URL,
+  GITHUB_URL,
+  SITE_URL,
+  assetPath,
+} from '@/lib/site';
 import './globals.css';
 
 const sora = Sora({
@@ -17,7 +22,7 @@ const title = 'Mux-NF — Blazing-Fast CLI Nerd Font Manager';
 const description =
   'Interactive CLI Nerd Font manager for Termux, macOS, and Linux. Single native binary, written in Go with the Charmbracelet TUI ecosystem, Tokyo Night aesthetic.';
 const ogImage = {
-  url: '/assets/mainmenu-ss.png',
+  url: assetPath('/assets/mainmenu-ss.png'),
   width: 720,
   height: 512,
   alt: 'Mux-NF main menu running in Termux',
@@ -46,13 +51,23 @@ export const metadata: Metadata = {
   alternates: { canonical: '/' },
   icons: {
     icon: [
-      { url: '/favicon/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
-      { url: '/favicon/favicon-16x16.png', sizes: '16x16', type: 'image/png' },
+      {
+        url: assetPath('/favicon/favicon-32x32.png'),
+        sizes: '32x32',
+        type: 'image/png',
+      },
+      {
+        url: assetPath('/favicon/favicon-16x16.png'),
+        sizes: '16x16',
+        type: 'image/png',
+      },
     ],
-    apple: [{ url: '/favicon/apple-touch-icon.png', sizes: '180x180' }],
-    shortcut: '/favicon/favicon.ico',
+    apple: [
+      { url: assetPath('/favicon/apple-touch-icon.png'), sizes: '180x180' },
+    ],
+    shortcut: assetPath('/favicon/favicon.ico'),
   },
-  manifest: '/favicon/site.webmanifest',
+  manifest: assetPath('/favicon/site.webmanifest'),
   openGraph: {
     type: 'website',
     url: '/',
@@ -118,7 +133,7 @@ const jsonLd = {
       applicationCategory: 'DeveloperApplication',
       operatingSystem: 'Termux (Android), macOS, Linux',
       downloadUrl: `${SITE_URL}/install`,
-      screenshot: `${SITE_URL}/assets/mainmenu-ss.png`,
+      screenshot: `${SITE_URL}${assetPath('/assets/mainmenu-ss.png')}`,
       isPartOf: { '@id': `${SITE_URL}/#website` },
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       author: { '@type': 'Person', name: 'Razael', url: GITHUB_URL },

@@ -7,6 +7,9 @@ import { ShellCode } from '@/components/prose';
 import { SiteFooter, SiteHeader } from '@/components/site-chrome';
 import { t } from '@/lib/i18n';
 import { INSTALL_CMD } from '@/lib/site';
+
+// Asset props stay unprefixed for next/image so the optimizer can resolve the
+// public file on the server; assetPrefix renders the browser URL under /t/mux-nf.
 import { REAL_INSTALL } from '@/lib/transcripts';
 
 const features = [

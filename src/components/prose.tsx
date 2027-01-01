@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import Link from 'next/link';
+import { BaseLink } from '@/components/base-link';
 import { cn } from 'cn';
 import { tokenizeShell, type TokenKind } from '@/lib/highlight';
 
@@ -99,9 +99,9 @@ export function ProseLink({
     );
   }
   return (
-    <Link href={href} className={cls}>
+    <BaseLink href={href} className={cls}>
       {children}
       {suffix}
-    </Link>
+    </BaseLink>
   );
 }

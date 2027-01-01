@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import Link from 'next/link';
+import { BaseLink } from '@/components/base-link';
 import { usePathname } from 'next/navigation';
 import { cn } from 'cn';
 import {
@@ -14,7 +14,7 @@ import {
   X,
 } from 'reicon-react';
 import { t } from '@/lib/i18n';
-import { GITHUB_AUTHOR_URL, GITHUB_URL } from '@/lib/site';
+import { GITHUB_AUTHOR_URL, GITHUB_URL, logicalPath } from '@/lib/site';
 
 const rowClass =
   'flex h-11 items-center gap-3 rounded-lg px-3 text-base font-medium text-foreground outline-none transition-colors hover:bg-white/5 focus-visible:ring-3 focus-visible:ring-ring';
@@ -23,7 +23,7 @@ const iconBtnClass =
   'grid h-11 w-11 shrink-0 place-items-center rounded-lg text-foreground outline-none transition-colors hover:bg-white/5 focus-visible:ring-3 focus-visible:ring-ring';
 
 export function SiteHeader() {
-  const pathname = usePathname();
+  const pathname = logicalPath(usePathname() || '/');
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -84,12 +84,12 @@ export function SiteHeader() {
           >
             <Menu size={22} aria-hidden="true" />
           </button>
-          <Link
+          <BaseLink
             href="/"
             className="rounded-md text-lg font-bold tracking-tight text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring"
           >
             Mux-NF<span className="text-tn-purple">.</span>
-          </Link>
+          </BaseLink>
           <a
             href={GITHUB_URL}
             target="_blank"
@@ -140,7 +140,7 @@ export function SiteHeader() {
             aria-label="Primary"
             className="flex flex-col gap-1 overflow-y-auto overscroll-contain p-4"
           >
-            <Link
+            <BaseLink
               href="/"
               aria-current={pathname === '/' ? 'page' : undefined}
               onClick={close}
@@ -148,14 +148,14 @@ export function SiteHeader() {
             >
               <House size={20} aria-hidden="true" className="shrink-0" />
               Home
-            </Link>
+            </BaseLink>
 
             <p className="px-3 pt-3 pb-1 font-mono text-xs tracking-widest text-tn-comment uppercase">
               Docs
             </p>
             <ul className="ml-4 flex flex-col gap-1 border-l border-white/10 pl-2">
               <li>
-                <Link
+                <BaseLink
                   href="/docs"
                   aria-current={pathname === '/docs' ? 'page' : undefined}
                   onClick={close}
@@ -163,10 +163,10 @@ export function SiteHeader() {
                 >
                   <BookOpen size={20} aria-hidden="true" className="shrink-0" />
                   Build from source
-                </Link>
+                </BaseLink>
               </li>
               <li>
-                <Link
+                <BaseLink
                   href="/docs/headless"
                   aria-current={
                     pathname === '/docs/headless' ? 'page' : undefined
@@ -180,11 +180,11 @@ export function SiteHeader() {
                     className="shrink-0"
                   />
                   Headless CLI
-                </Link>
+                </BaseLink>
               </li>
             </ul>
 
-            <Link
+            <BaseLink
               href="/changelog"
               aria-current={pathname === '/changelog' ? 'page' : undefined}
               onClick={close}
@@ -192,7 +192,7 @@ export function SiteHeader() {
             >
               <History size={20} aria-hidden="true" className="shrink-0" />
               Changelog
-            </Link>
+            </BaseLink>
           </nav>
         </dialog>
       ) : null}
