@@ -44,7 +44,11 @@ const nextConfig: NextConfig = {
         },
         {
           source: `${BASE_PATH}/favicon.ico`,
-          destination: '/favicon.ico',
+          destination: '/favicon/favicon.ico',
+        },
+        {
+          source: '/favicon.ico',
+          destination: '/favicon/favicon.ico',
         },
       ],
     };

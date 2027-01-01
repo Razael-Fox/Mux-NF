@@ -6,10 +6,7 @@ import { CopyButton } from '@/components/copy-button';
 import { ShellCode } from '@/components/prose';
 import { SiteFooter, SiteHeader } from '@/components/site-chrome';
 import { t } from '@/lib/i18n';
-import { INSTALL_CMD } from '@/lib/site';
-
-// Asset props stay unprefixed for next/image so the optimizer can resolve the
-// public file on the server; assetPrefix renders the browser URL under /t/mux-nf.
+import { INSTALL_CMD, assetPath } from '@/lib/site';
 import { REAL_INSTALL } from '@/lib/transcripts';
 
 const features = [
@@ -88,22 +85,24 @@ export function HomeClient() {
             >
               <div className="grid items-center gap-4 sm:grid-cols-2">
                 <Image
-                  src="/assets/mainmenu-ss.png"
+                  src={assetPath('/assets/mainmenu-ss.png')}
                   alt="Mux-NF main menu on Termux"
                   width={720}
                   height={512}
                   sizes="(min-width: 640px) 50vw, 100vw"
                   className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10 bg-background object-contain"
                   loading="lazy"
+                  unoptimized
                 />
                 <Image
-                  src="/assets/installmenu-ss.png"
+                  src={assetPath('/assets/installmenu-ss.png')}
                   alt="Mux-NF install new fonts menu on Termux"
                   width={624}
                   height={720}
                   sizes="(min-width: 640px) 50vw, 100vw"
                   className="mx-auto h-auto w-full max-w-md rounded-md border border-white/10 bg-background object-contain"
                   loading="lazy"
+                  unoptimized
                 />
               </div>
             </Card>
